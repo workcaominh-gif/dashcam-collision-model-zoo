@@ -1,1 +1,1 @@
-Nothing required. Optional: none of the Drive demo videos are specific to this repo.
+# none: the cloud drive holds no demo video that is specific to the model zoo (checked against the index of 7 Dec); the local clips media/zoo_00665.mp4 and zoo_01333_normal.mp4 are the demo.

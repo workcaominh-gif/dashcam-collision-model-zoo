@@ -1,0 +1,2 @@
+student_vits_kd.pt | student_vits_kd_fp16.pt | slim=none | fp16
+horizons.pt | horizons_fp16.pt | slim=none | fp16

@@ -82,23 +82,24 @@ flowchart LR
 
 ## How to run
 
+Checked on 7 December 2026 on a Mac (Python 3.11, torch 2.15.0, ffmpeg installed): the site, the demo render and byte-compilation of `src/fcw`.
+
 ```bash
 pip install -r requirements.txt
-# site: open docs/index.html in a browser, or
-python -m http.server -d docs 8000
-# demo render
-python scripts/render_comparison.py --clip 00665 --out media/zoo_00665.mp4
+# site: open docs/index.html in a browser, or serve it (index, models and game pages and data/clips.js all returned HTTP 200)
+python -m http.server -d docs 8000        # then open http://localhost:8000/
+# demo render from the clips and risk curves bundled in docs/data; needs ffmpeg on the PATH
+python scripts/render_comparison.py --clip 00665 --out media/zoo_00665.mp4    # about 20 s; prints "wrote media/zoo_00665.mp4"
 # training and scoring: run notebooks/FCW_riskprop_nexar.ipynb on a GPU runtime with the Nexar dataset and a Hugging Face token (your own, in the runtime's secret store)
-# VideoMAE V2 network definition for the student (see NOTICE.md):
-curl -L https://raw.githubusercontent.com/OpenGVLab/VideoMAEv2/master/models/modeling_finetune.py -o third_party/modeling_finetune.py   # URL path unverified
+# VideoMAE V2 network definition for the student (see NOTICE.md); this URL was checked (HTTP 200) on 7 December:
+curl -L https://raw.githubusercontent.com/OpenGVLab/VideoMAEv2/master/models/modeling_finetune.py -o third_party/modeling_finetune.py
 ```
 
-The `src/fcw` modules compile (`py_compile`); they were not re-run end to end after removing the original machine paths (unverified).
-The site was opened in a browser after extraction and loaded the three pages without console errors.
+The `src/fcw` modules compile (`py_compile`); they were not re-run end to end after removing the original machine paths (unverified). The notebook was not re-run (unverified).
 
 ## Checkpoints
 
-None prepared: see `release/CHECKPOINTS.md` (the distilled student and `horizons.pt` are on a cloud drive only; two Core ML packages are listed there).
+Weights are not in git. They are assets of the GitHub Release [v1.0](https://github.com/workcaominh-gif/dashcam-collision-model-zoo/releases/tag/v1.0): the distilled ViT-S student (`student_vits_kd_fp16.pt`, AP 0.891 / AUC 0.903, a `fcw_student.Student` state_dict with `net.*` keys) and the two-frame model with horizon heads (`horizons_fp16.pt`, a `fcw_zoo.MultiHorizon` state_dict, AP 0.882 / AUC 0.880). Both were copied from the cloud drive (`release/DRIVE_CHECKPOINTS_WANTED.txt`); their load check is done at release time, not here. Sizes and the Core ML packages: [release/CHECKPOINTS.md](release/CHECKPOINTS.md). Both are trained on Nexar (Open Data License, attribution); the student is distilled from BADAS-Open (Apache-2.0).
 
 ## Data and licences
 
@@ -111,7 +112,7 @@ Nexar Dashcam Collision Prediction dataset (Nexar Open Data License, citation in
 - The comparison clips are ten Nexar clips, not a statistic.
 - The two-frame model needs a vehicle mask; the phone substitute (detector boxes) differs from training masks.
 - The iPhone timings are one run on one phone in a Debug build.
-- Distilled-student and two-frame weights were not available locally, so no checkpoint was released or verified here.
+- The distilled-student and two-frame weights were not on the machine where this repo was prepared; they come from the cloud drive and were not load-checked in this repo.
 
 ## Citation of work built on
 
