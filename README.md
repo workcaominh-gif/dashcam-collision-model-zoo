@@ -99,7 +99,7 @@ The `src/fcw` modules compile (`py_compile`); they were not re-run end to end af
 
 ## Checkpoints
 
-Weights are not in git. They are assets of the GitHub Release [v1.0](https://github.com/workcaominh-gif/dashcam-collision-model-zoo/releases/tag/v1.0): the distilled ViT-S student (`student_vits_kd_fp16.pt`, AP 0.891 / AUC 0.903, a `fcw_student.Student` state_dict with `net.*` keys) and the two-frame model with horizon heads (`horizons_fp16.pt`, a `fcw_zoo.MultiHorizon` state_dict, AP 0.882 / AUC 0.880). Both were copied from the cloud drive (`release/DRIVE_CHECKPOINTS_WANTED.txt`); their load check is done at release time, not here. Sizes and the Core ML packages: [release/CHECKPOINTS.md](release/CHECKPOINTS.md). Both are trained on Nexar (Open Data License, attribution); the student is distilled from BADAS-Open (Apache-2.0).
+Weights are not in git. They are assets of the GitHub Release [v1.0](https://github.com/workcaominh-gif/dashcam-collision-model-zoo/releases/tag/v1.0): the distilled ViT-S student (`student_vits_kd_fp16.pt`, AP 0.891 / AUC 0.903, a `fcw_student.Student` state_dict with `net.*` keys) and the two-frame model with horizon heads (`horizons_fp16.pt`, a `fcw_zoo.MultiHorizon` state_dict, AP 0.882 / AUC 0.880). Both were copied from the cloud drive (`release/DRIVE_CHECKPOINTS_WANTED.txt`); both load with `strict=True` into their classes (checked on 07/12/2026; the student also runs a forward pass). Sizes and the Core ML packages: [release/CHECKPOINTS.md](release/CHECKPOINTS.md). Both are trained on Nexar (Open Data License, attribution); the student is distilled from BADAS-Open (Apache-2.0).
 
 ## Data and licences
 
