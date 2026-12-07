@@ -8,7 +8,17 @@ time-to-collision rule. The two-frame model was also exported to Core ML and run
 
 ## Demo
 
-![Five models on one Nexar clip](media/zoo_00665.gif)
+<!-- inline-videos -->
+These play right here on GitHub (smaller copies; the full-quality files are in `media/`).
+
+**Collision clip, mp4** ([full-quality file](media/zoo_00665.mp4))
+
+https://github.com/user-attachments/assets/a0128745-73b5-40c1-85f1-0bcbf28d82ca
+
+**normal-driving clip, mp4** ([full-quality file](media/zoo_01333_normal.mp4))
+
+https://github.com/user-attachments/assets/334c4b2e-3b8f-4bf0-9fd2-9c10af94c323
+
 
 [Collision clip, mp4](media/zoo_00665.mp4) | [normal-driving clip, mp4](media/zoo_01333_normal.mp4) | comparison site: open `docs/index.html` (or GitHub Pages on `docs/`), [models table](docs/models.html), [brake game](docs/game.html)
 
