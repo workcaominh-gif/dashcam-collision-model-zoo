@@ -47,7 +47,7 @@ Sources (paths in the private research repo these were extracted from):
 1. `docs/BENCHMARK.md` (current result table).
 2. `docs/STATUS.md` (11-12 November: seven models in Colab, distillation, site and game).
 3. `docs/SUMMARY_2026-11-28.md`, section 1 (Vietnamese text); independently re-read in `docs/sol_review_2026-12-01.md`.
-4. `docs/ios-dev04.md`, section "Second collision model", on branch `feature/ios-two-frame` of the app repo.
+4. iOS integration notes, section "Second collision model" (private app repository).
 Parameter counts and the 80%-recall false-alarm column are from [1].
 
 ## What worked, what failed
