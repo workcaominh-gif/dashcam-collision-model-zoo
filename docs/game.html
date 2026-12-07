@@ -1,0 +1,283 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Brake game · Collision model zoo</title>
+<link rel="icon" href="data:,">
+<style>
+  :root {
+    --bg: #0b0e12; --panel: #131820; --panel-2: #1a212b; --line: #263040; --text: #e8edf3; --muted: #8b98a9;
+    --ok: #35d07f; --warn: #f5b83d; --danger: #ff4d4d; --you: #4cc9f0; --ai: #f5a524;
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.45 -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+  button, select { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  a { color: var(--you); }
+  .wrap { max-width: 980px; margin: 0 auto; padding: 18px 16px 40px; }
+  header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; margin-bottom: 14px; }
+  header h1 { font-size: 20px; margin: 0; }
+  header a { margin-left: auto; font-size: 14px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 18px; }
+  .card h2 { margin: 0 0 8px; font-size: 18px; }
+  .card p, .card li { color: var(--muted); }
+  .card ul { padding-left: 18px; margin: 8px 0 14px; }
+  .card li { margin: 4px 0; }
+  .card li b { color: var(--text); }
+  .row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+  select { background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; max-width: 100%; }
+  .primary { background: #e8edf3; color: #0b0e12; border: 0; border-radius: 10px; padding: 10px 22px; font-weight: 700; }
+  .ghost { background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; padding: 9px 16px; }
+
+  .hud { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; flex-wrap: wrap; }
+  .score { display: flex; align-items: center; gap: 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 7px 14px; min-width: 150px; }
+  .score i { width: 10px; height: 10px; border-radius: 50%; flex: 0 0 auto; }
+  .score span { color: var(--muted); font-size: 12.5px; display: block; line-height: 1.2; }
+  .score b { font: 700 22px/1.1 var(--mono); }
+  .round { font: 600 13px/1 var(--mono); color: var(--muted); border: 1px solid var(--line); border-radius: 99px; padding: 7px 12px; }
+  .stage { position: relative; background: #000; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; aspect-ratio: 16 / 9; }
+  .stage video { width: 100%; height: 100%; display: block; object-fit: contain; }
+  .progress { position: absolute; left: 0; bottom: 0; height: 4px; background: #e8edf3; width: 0; }
+  .flash { position: absolute; left: 50%; top: 14px; transform: translateX(-50%); font: 700 14px/1 var(--mono); letter-spacing: .05em; padding: 9px 14px; border-radius: 99px; background: var(--you); color: #04222c; display: none; white-space: nowrap; }
+  .flash.on { display: block; }
+  .brake { display: block; width: min(360px, 100%); margin: 14px auto 0; padding: 16px; font: 800 20px/1 var(--mono); letter-spacing: .12em; border-radius: 14px; border: 0; background: var(--danger); color: #fff; }
+  .brake:disabled { background: #3a2226; color: #9c7b80; cursor: default; }
+  .hint { text-align: center; color: var(--muted); font-size: 13px; margin-top: 8px; }
+
+  .result { margin-top: 14px; }
+  .verdicts { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 10px; margin: 10px 0; }
+  .verdict { background: var(--panel-2); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
+  .verdict h3 { margin: 0 0 4px; font-size: 13px; display: flex; align-items: center; gap: 7px; color: var(--muted); font-weight: 600; }
+  .verdict h3 i { width: 9px; height: 9px; border-radius: 50%; }
+  .verdict .pts { font: 700 22px/1.1 var(--mono); }
+  .verdict .why { color: var(--muted); font-size: 13.5px; margin-top: 3px; }
+  canvas { width: 100%; height: 170px; display: block; }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12.5px; color: var(--muted); margin-top: 6px; }
+  .legend i { display: inline-block; width: 14px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 5px; }
+  table { width: 100%; border-collapse: collapse; margin: 10px 0 14px; font-size: 14px; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 600; font-size: 12.5px; }
+  td.n { font-family: var(--mono); }
+  .big { font: 800 28px/1.2 var(--mono); margin: 4px 0 2px; }
+  .empty { padding: 40px 20px; text-align: center; color: var(--muted); border: 1px dashed var(--line); border-radius: 14px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Can you brake better than our model?</h1>
+    <a href="index.html">Model comparison</a>
+  </header>
+
+  <div id="empty" class="empty" hidden>No demo data found in the <code>data/</code> folder. See README.md.</div>
+
+  <section class="card" id="intro" hidden>
+    <h2>How it works</h2>
+    <ul>
+      <li>You watch <b id="n-clips">10</b> dashcam clips, one time each. Some end in a collision, some are normal driving. You are not told which.</li>
+      <li>Press <b>BRAKE</b> (or the space bar) the moment you see real danger. One press per clip.</li>
+      <li><b>Collision clip:</b> 50 to 100 points for braking between the moment danger became visible and the collision; earlier is worth more. Braking before any danger was visible, or not at all, scores 0.</li>
+      <li><b>Normal clip:</b> 100 points for not braking, 0 for a false alarm.</li>
+      <li>The model plays the same clips by the same rules. It brakes when its risk reaches its danger level.</li>
+    </ul>
+    <div class="row">
+      <label for="opponent">Play against</label>
+      <select id="opponent"></select>
+      <button class="primary" id="start">Start</button>
+    </div>
+    <p id="best" style="margin:12px 0 0"></p>
+  </section>
+
+  <section id="play" hidden>
+    <div class="hud">
+      <div class="score"><i style="background:var(--you)"></i><div><span>You</span><b id="s-you">0</b></div></div>
+      <div class="round" id="round">Round 1 / 10</div>
+      <div class="score"><i style="background:var(--ai)"></i><div><span id="ai-name">Model</span><b id="s-ai">0</b></div></div>
+    </div>
+    <div class="stage">
+      <video id="video" playsinline muted preload="auto"></video>
+      <div class="flash" id="flash">YOU BRAKED</div>
+      <div class="progress" id="progress"></div>
+    </div>
+    <button class="brake" id="brake">BRAKE</button>
+    <div class="hint" id="hint">Space bar also brakes.</div>
+
+    <div class="card result" id="result" hidden>
+      <h2 id="r-title"></h2>
+      <div class="verdicts">
+        <div class="verdict"><h3><i style="background:var(--you)"></i>You</h3><div class="pts" id="r-you-pts"></div><div class="why" id="r-you-why"></div></div>
+        <div class="verdict"><h3><i style="background:var(--ai)"></i><span id="r-ai-name"></span></h3><div class="pts" id="r-ai-pts"></div><div class="why" id="r-ai-why"></div></div>
+      </div>
+      <canvas id="chart"></canvas>
+      <div class="legend">
+        <span><i style="background:var(--ai)"></i>model's risk</span>
+        <span style="color:#ff4d4d"><i style="background:repeating-linear-gradient(90deg,currentColor 0 4px,transparent 4px 7px);height:2px"></i>its danger level</span>
+        <span><i style="background:var(--you)"></i>your brake</span>
+        <span><i style="background:#f5a524;height:9px;width:3px"></i>model's brake</span>
+        <span><i style="background:#8b98a9"></i>danger visible (annotator)</span>
+        <span><i style="background:#fff"></i>collision</span>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <button class="primary" id="next">Next clip</button>
+        <button class="ghost" id="replay">Watch again</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="card" id="over" hidden>
+    <h2>Final score</h2>
+    <div class="big" id="o-line"></div>
+    <p id="o-sub"></p>
+    <table id="o-table"></table>
+    <div class="row">
+      <button class="primary" id="again">Play again</button>
+      <a href="index.html">See every model on these clips</a>
+    </div>
+  </section>
+</div>
+
+<script>document.write('<script src="data/clips.js?' + Date.now() + '"><\/script>');</script>
+<script>
+(function () {
+  const D = window.DEMO, $ = id => document.getElementById(id);
+  if (!D || !D.clips || !D.clips.length) { $("empty").hidden = false; return; }
+  const ORDER = (D.order || Object.keys(D.models)).filter(k => D.models[k] && D.thresholds[k]);
+  const video = $("video"), chart = $("chart"), ctx = chart.getContext("2d");
+  const EARLY = 0.5;   // Seconds before the annotator's alert time that still count as a valid brake.
+  let opponent = ORDER.includes("student_kd") ? "student_kd" : ORDER[0];
+  let rounds = [], at = 0, clip = null, braked = null, phase = "idle", totals = { you: 0, ai: 0 }, log = [];
+
+  // ---- rules (the same for the player and the model)
+  function judge(c, t) {
+    if (c.label === 0)
+      return t == null ? { pts: 100, why: "Did not brake. Nothing happened in this clip." }
+                       : { pts: 0, why: `False alarm: braked at ${t.toFixed(1)} s in a clip with no collision.` };
+    if (t == null || t > c.anchor) return { pts: 0, why: "No brake before the collision." };
+    const lead = c.anchor - t;
+    if (c.alert != null && t < c.alert - EARLY)
+      return { pts: 0, why: `Too early: braked ${lead.toFixed(1)} s before the collision, before any danger was visible (${(c.anchor - c.alert).toFixed(1)} s before).` };
+    const span = c.alert != null ? Math.max(0.1, c.anchor - c.alert) : c.anchor;
+    return { pts: Math.round(50 + 50 * Math.min(1, lead / span)), why: `Braked ${lead.toFixed(1)} s before the collision.` };
+  }
+  function modelBrake(c, key) {   // First moment the model's risk reaches its danger level.
+    const s = c.series[key], th = D.thresholds[key].danger;
+    for (let i = 0; i < s.t.length; i++) if (s.v[i] >= th && s.v[i] > 0) return s.t[i];
+    return null;
+  }
+
+  // ---- intro
+  $("n-clips").textContent = D.clips.length;
+  ORDER.forEach(k => { const o = document.createElement("option"); o.value = k; o.textContent = D.models[k].name; $("opponent").appendChild(o); });
+  $("opponent").value = opponent;
+  function showBest() {
+    let best = null; try { best = JSON.parse(localStorage.getItem("fcw-game-best") || "null"); } catch (e) {}
+    $("best").textContent = best ? `Your best so far: ${best.you} points (model: ${best.ai}, ${best.name}).` : "";
+  }
+  $("intro").hidden = false; showBest();
+
+  // ---- a round
+  const blobs = {};
+  function load(c, then) {   // Whole clip in memory, so replay and seeking work on any web server.
+    const use = url => { video.src = url; video.currentTime = 0; then(); };
+    if (blobs[c.file]) return use(blobs[c.file]);
+    if (location.protocol === "file:") return use("data/" + c.file);
+    fetch("data/" + c.file).then(r => { if (!r.ok) throw new Error(r.status); return r.blob(); })
+      .then(b => use(blobs[c.file] = URL.createObjectURL(b))).catch(() => use("data/" + c.file));
+  }
+  function startGame() {
+    opponent = $("opponent").value;
+    rounds = D.clips.slice().sort(() => Math.random() - 0.5);
+    at = 0; totals = { you: 0, ai: 0 }; log = [];
+    $("ai-name").textContent = D.models[opponent].name; $("r-ai-name").textContent = D.models[opponent].name;
+    $("intro").hidden = true; $("over").hidden = true; $("play").hidden = false;
+    startRound();
+  }
+  function startRound() {
+    clip = rounds[at]; braked = null; phase = "loading";
+    $("round").textContent = `Round ${at + 1} / ${rounds.length}`;
+    $("s-you").textContent = totals.you; $("s-ai").textContent = totals.ai;
+    $("result").hidden = true; $("flash").classList.remove("on"); $("progress").style.width = "0";
+    $("brake").disabled = false; $("brake").hidden = false; $("hint").hidden = false;
+    load(clip, () => { phase = "playing"; video.play().catch(() => { $("hint").textContent = "Click the video to start it. Space bar also brakes."; }); });
+  }
+  function brake() {
+    if (phase !== "playing" || braked != null || video.paused && video.currentTime === 0) return;
+    braked = video.currentTime;
+    $("brake").disabled = true; $("flash").classList.add("on");
+  }
+  function finishRound() {
+    if (phase !== "playing") return;
+    phase = "result";
+    const you = judge(clip, braked), aiT = modelBrake(clip, opponent), ai = judge(clip, aiT);
+    totals.you += you.pts; totals.ai += ai.pts;
+    log.push({ clip, you, ai, braked, aiT });
+    $("s-you").textContent = totals.you; $("s-ai").textContent = totals.ai;
+    $("brake").hidden = true; $("hint").hidden = true; $("flash").classList.remove("on");
+    $("r-title").textContent = clip.label ? `This clip ended in a collision at ${clip.anchor.toFixed(1)} s.` : "This clip was normal driving. No collision.";
+    $("r-you-pts").textContent = `+${you.pts}`; $("r-you-why").textContent = you.why;
+    $("r-ai-pts").textContent = `+${ai.pts}`; $("r-ai-why").textContent = ai.why;
+    $("next").textContent = at + 1 < rounds.length ? "Next clip" : "See final score";
+    $("result").hidden = false;
+    draw(braked, aiT);
+    $("next").focus();
+  }
+  function draw(youT, aiT) {
+    const r = chart.getBoundingClientRect(), d = window.devicePixelRatio || 1;
+    chart.width = Math.round(r.width * d); chart.height = Math.round(r.height * d);
+    ctx.setTransform(d, 0, 0, d, 0, 0);
+    const P = { l: 38, r: 10, t: 8, b: 20 }, W = r.width, H = r.height, w = W - P.l - P.r, h = H - P.t - P.b;
+    const X = t => P.l + t / clip.duration * w, Y = v => P.t + (1 - v) * h;
+    ctx.clearRect(0, 0, W, H);
+    ctx.font = "11px ui-monospace, Menlo, monospace"; ctx.fillStyle = "#8b98a9";
+    ctx.textAlign = "right"; ctx.textBaseline = "middle";
+    [0, 0.5, 1].forEach(v => { ctx.strokeStyle = "#222b38"; ctx.lineWidth = 1; ctx.setLineDash([]); ctx.beginPath(); ctx.moveTo(P.l, Y(v)); ctx.lineTo(W - P.r, Y(v)); ctx.stroke(); ctx.fillText(v * 100 + "%", P.l - 6, Y(v)); });
+    ctx.textAlign = "center"; ctx.textBaseline = "top";
+    for (let t = 0; t <= clip.duration; t += 1) ctx.fillText(t + "s", X(t), H - P.b + 5);
+    const vline = (t, color, width, dash) => { ctx.strokeStyle = color; ctx.lineWidth = width; ctx.setLineDash(dash || []); ctx.beginPath(); ctx.moveTo(X(t), P.t); ctx.lineTo(X(t), P.t + h); ctx.stroke(); };
+    if (clip.label) { if (clip.alert != null) vline(clip.alert, "#8b98a9", 1.5); vline(clip.anchor, "#ffffff", 1.5); }
+    const th = D.thresholds[opponent].danger;
+    ctx.strokeStyle = "#ff4d4d"; ctx.lineWidth = 1; ctx.setLineDash([4, 4]); ctx.beginPath(); ctx.moveTo(P.l, Y(th)); ctx.lineTo(W - P.r, Y(th)); ctx.stroke(); ctx.setLineDash([]);
+    const s = clip.series[opponent];
+    ctx.strokeStyle = "#f5a524"; ctx.lineWidth = 2.2; ctx.lineJoin = "round"; ctx.beginPath();
+    s.t.forEach((t, i) => i ? ctx.lineTo(X(t), Y(s.v[i])) : ctx.moveTo(X(t), Y(s.v[i]))); ctx.stroke();
+    if (aiT != null) vline(aiT, "#f5a524", 3);
+    if (youT != null) vline(youT, "#4cc9f0", 3);
+  }
+  function endGame() {
+    $("play").hidden = true; $("over").hidden = false;
+    const name = D.models[opponent].name, diff = totals.you - totals.ai;
+    $("o-line").textContent = `You ${totals.you} · Model ${totals.ai}`;
+    $("o-line").style.color = diff > 0 ? "var(--ok)" : diff < 0 ? "var(--danger)" : "";
+    $("o-sub").textContent = (diff > 0 ? `You beat ${name} by ${diff} points.` : diff < 0 ? `${name} beat you by ${-diff} points.` : `A tie with ${name}.`) +
+      ` Out of ${rounds.length * 100}.`;
+    $("o-table").innerHTML = "<tr><th>Clip</th><th>What it was</th><th>You</th><th>Model</th></tr>" + log.map(x =>
+      `<tr><td class="n">#${x.clip.id}</td><td>${x.clip.label ? "Collision" : "Normal driving"}</td>` +
+      `<td class="n">${x.you.pts}</td><td class="n">${x.ai.pts}</td></tr>`).join("");
+    try {
+      const best = JSON.parse(localStorage.getItem("fcw-game-best") || "null");
+      if (!best || totals.you > best.you) localStorage.setItem("fcw-game-best", JSON.stringify({ you: totals.you, ai: totals.ai, name }));
+    } catch (e) {}
+  }
+
+  // ---- wiring
+  $("start").onclick = startGame;
+  $("again").onclick = () => { $("over").hidden = true; $("intro").hidden = false; showBest(); };
+  $("brake").onclick = brake;
+  $("next").onclick = () => { at += 1; at < rounds.length ? startRound() : endGame(); };
+  $("replay").onclick = () => { video.currentTime = 0; video.play(); };
+  video.addEventListener("click", () => { if (phase === "playing" && video.paused) video.play(); });
+  video.addEventListener("timeupdate", () => { $("progress").style.width = (video.currentTime / (clip ? clip.duration : 10) * 100) + "%"; });
+  video.addEventListener("ended", finishRound);
+  document.addEventListener("keydown", e => {
+    if (e.code !== "Space" || e.target.tagName === "SELECT") return;
+    if (phase === "playing") { e.preventDefault(); brake(); }
+  });
+  window.addEventListener("resize", () => { if (phase === "result") { const x = log[log.length - 1]; draw(x.braked, x.aiT); } });
+})();
+</script>
+<p style="font:12px sans-serif;color:#8a93a3;text-align:center;margin:24px 8px">Video clips are short excerpts of the Nexar Dashcam Collision Prediction dataset (Nexar Open Data License); they remain Nexar's. Moura, Daniel C., and Zvitia, Orly. "Nexar Collison Dataset." Hugging Face, 2025, https://huggingface.co/datasets/nexar-ai/nexar_collision_prediction</p>
+</body>
+</html>

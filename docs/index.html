@@ -1,0 +1,1130 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Collision risk demo · Collision model zoo</title>
+<link rel="icon" href="data:,">
+<style>
+  :root {
+    --bg: #0b0e12; --panel: #131820; --panel-2: #1a212b; --line: #263040; --text: #e8edf3; --muted: #8b98a9;
+    --ok: #35d07f; --warn: #f5b83d; --danger: #ff4d4d;
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.45 -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+  button { font: inherit; color: inherit; cursor: pointer; }
+  .wrap { max-width: 1840px; margin: 0 auto; padding: 18px 16px 40px; }
+  header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; margin-bottom: 12px; }
+  header h1 { font-size: 20px; margin: 0; }
+  header p { margin: 0; color: var(--muted); }
+
+  .layout { display: flex; gap: 12px; align-items: flex-start; }
+  .main { flex: 1 1 auto; min-width: 0; }
+  /* Side bars: clips on the left, settings on the right. Each closes to a single button, and the grid re-centres. */
+  .rail { flex: 0 0 auto; position: sticky; top: 0; max-height: calc(100vh - var(--dock, 25vh) - 40px); overflow-y: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
+  .rail-head { display: flex; align-items: center; gap: 8px; padding: 6px; }
+  .rail-btn { width: 32px; height: 32px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel-2); display: grid; place-items: center; padding: 0; flex: 0 0 auto; }
+  .rail-btn:hover { border-color: #e8edf3; }
+  .rail-btn svg { width: 17px; height: 17px; }
+  .rail-title { font-size: 11.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); font-weight: 600; padding-right: 6px; }
+  .rail-body { padding: 2px 8px 10px; width: 172px; }
+  #rail-settings .rail-body { width: 216px; }
+  #rail-settings .rail-head { flex-direction: row-reverse; justify-content: flex-start; }
+  .rail.closed .rail-body, .rail.closed .rail-title { display: none; }
+  .opt { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 7px 2px; font-size: 13.5px; border-bottom: 1px solid var(--line); cursor: pointer; }
+  .opt small { display: block; color: var(--muted); font-size: 11.5px; margin-top: 1px; }
+  .opt input { appearance: none; -webkit-appearance: none; flex: 0 0 auto; width: 34px; height: 20px; border-radius: 99px; background: #3a4556; position: relative; cursor: pointer; margin: 0; transition: background .12s; }
+  .opt input::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #e8edf3; transition: left .12s; }
+  .opt input:checked { background: #35d07f; }
+  .opt input:checked::after { left: 16px; }
+  .opt input:focus-visible { outline: 2px solid #e8edf3; outline-offset: 2px; }
+  .opt-btn { margin-top: 10px; width: 100%; border: 1px solid var(--line); background: var(--panel-2); border-radius: 8px; padding: 7px 8px; font-size: 12.5px; color: var(--muted); }
+  .opt-btn:hover { color: var(--text); border-color: #e8edf3; }
+  #app.no-alert .frame::after, #app.no-alert .banner { display: none !important; }
+  #app.no-charts .cell:not(.raw) .chart { display: none; }
+  /* First visit: the page starts as videos and a play button, and each part arrives at a checkpoint (every 20% of the
+     first clip). The hide and fade-in rules for each checkpoint are generated in the script from one list. */
+  @keyframes arrive { from { opacity: 0; transform: translateY(10px) scale(.985); } to { opacity: 1; transform: none; } }
+  @keyframes arrive-glow { 0% { box-shadow: 0 0 0 0 rgba(232,237,243,.55); } 100% { box-shadow: 0 0 0 14px rgba(232,237,243,0); } }
+  .player, .track { transition: min-height .5s ease, flex-basis .5s ease; }
+  .bare .player { min-height: 0; }
+  .bare .track { flex: 0 0 64px; }
+  .playme { display: none; }
+  .bare .playme { display: inline-flex; align-items: flex-end; gap: 2px; color: #ff4d4d; font: 400 30px/1 "Bradley Hand", "Segoe Print", "Comic Sans MS", cursive; margin: -6px 2px 0 0; user-select: none; }
+  .bare .playme svg { width: 74px; height: 50px; fill: none; stroke: #ff4d4d; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; margin-bottom: -10px; }
+  .bare.started .playme { visibility: hidden; }
+  @media (prefers-reduced-motion: no-preference) { .bare:not(.started) #play { animation: nudge 1.4s ease-in-out infinite; } }
+  @keyframes nudge { 0%, 100% { box-shadow: 0 0 0 0 rgba(255,77,77,.55); } 50% { box-shadow: 0 0 0 12px rgba(255,77,77,0); } }
+  .clips { display: flex; flex-direction: column; gap: 6px; }
+  @media (max-width: 760px) { .layout { gap: 6px; } .rail-body { width: 132px; } #rail-settings .rail-body { width: 168px; } .clip .tag { display: block; margin: 3px 0 0; width: max-content; } }
+  .clip { text-align: left; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 6px 11px; white-space: nowrap; }
+  .clip:hover { border-color: #3a4a61; }
+  .clip[aria-pressed="true"] { border-color: #e8edf3; background: var(--panel-2); }
+  .clip .id { font-family: var(--mono); font-size: 13px; }
+  .tag { display: inline-block; font-size: 10.5px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; padding: 1px 7px; border-radius: 99px; margin-left: 6px; }
+  .tag.pos { background: rgba(255,77,77,.16); color: #ff8a8a; }
+  .tag.neg { background: rgba(53,208,127,.14); color: #6fe0a6; }
+
+  .what { text-align: center; color: var(--muted); font-size: 14px; margin: 2px 0 12px; }
+  /* Player dock: always the bottom quarter of the window. Everything else scrolls in the space above it. */
+  html, body { height: 100%; overflow: hidden; }
+  .wrap { height: calc(100vh - var(--dock, 25vh)); overflow-y: auto; }
+  .player { position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; min-height: 24vh; max-height: 34vh; display: flex; flex-direction: column;
+            padding: 10px max(16px, calc((100vw - 1240px) / 2)) 12px;
+            background: linear-gradient(180deg, #1b2330, #0e1218); border-top: 2px solid #ff4d4d; box-shadow: 0 -14px 40px rgba(0,0,0,.6); }
+  .player .head { display: flex; align-items: baseline; gap: 8px 14px; flex-wrap: wrap; margin-bottom: 6px; }
+  .player .head b { font-size: 12px; letter-spacing: .1em; text-transform: uppercase; color: #ff8a8a; }
+  .player .head span { color: var(--muted); font-size: 13px; }
+  .pick { color: var(--text); font-size: 13px; display: inline-flex; align-items: center; gap: 6px; }
+  .pick select { font: inherit; color: var(--text); background: #1a212b; border: 1px solid #3a4a61; border-radius: 7px; padding: 3px 6px; max-width: 290px; }
+  .player .head kbd { font: 600 11.5px/1 var(--mono); color: var(--text); background: #263040; border-radius: 4px; padding: 2px 5px; }
+  .track { position: relative; flex: 1 1 56px; min-height: 56px; border-radius: 10px; background: #0a0d12; border: 1px solid #2f3b4d; cursor: pointer; }
+  .track canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; border-radius: 10px; }
+  .track input[type=range] { -webkit-appearance: none; appearance: none; position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; background: transparent; cursor: pointer; z-index: 2; }
+  .track input[type=range]::-webkit-slider-runnable-track { height: 100%; background: transparent; }
+  .track input[type=range]::-moz-range-track { height: 100%; background: transparent; }
+  .track input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 6px; height: var(--h, 56px); border-radius: 3px; background: #fff; border: 0; box-shadow: 0 0 0 2px rgba(255,77,77,.9), 0 0 14px rgba(255,77,77,.8); }
+  .track input[type=range]::-moz-range-thumb { width: 6px; height: var(--h, 56px); border-radius: 3px; background: #fff; border: 0; box-shadow: 0 0 0 2px rgba(255,77,77,.9); }
+  .track input[type=range]:focus-visible { outline: 2px solid #e8edf3; outline-offset: -2px; }
+  .tip { position: absolute; top: 4px; transform: translateX(-50%); font: 600 12px/1 var(--mono); padding: 5px 7px; border-radius: 6px; background: #e8edf3; color: #0b0e12; pointer-events: none; display: none; white-space: nowrap; z-index: 4; }
+  .track:hover .tip { display: block; }
+  .tip.wide { width: 260px; white-space: normal; font: 400 12.5px/1.35 -apple-system, "Segoe UI", sans-serif; padding: 8px 10px; top: auto; bottom: calc(100% + 8px); box-shadow: 0 8px 24px rgba(0,0,0,.5); }
+  .tip.wide b { display: block; font-size: 13px; margin-bottom: 2px; }
+  .controls { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
+  .controls .icon { width: 44px; height: 44px; border-radius: 50%; border: 1px solid #2f3b4d; background: #1a212b; display: grid; place-items: center; flex: 0 0 auto; }
+  .controls .icon:hover { background: #263040; }
+  .controls .icon svg { width: 22px; height: 22px; }
+  .controls #play { width: 56px; height: 56px; background: #ff4d4d; border-color: #ff4d4d; color: #fff; box-shadow: 0 4px 18px rgba(255,77,77,.45); }
+  .controls #play:hover { background: #ff6a6a; }
+  .controls #play svg { width: 28px; height: 28px; }
+  .controls .time { font: 700 20px/1 var(--mono); color: var(--text); white-space: nowrap; margin: 0 6px; }
+  .controls .time span { color: var(--muted); font-weight: 400; font-size: 14px; }
+  .controls .spacer { flex: 1; }
+  .voice-on { display: inline-flex; align-items: center; gap: 7px; max-width: 420px; font-size: 13px; color: #6fe0a6; border: 1px solid #2f6b4d; background: rgba(53,208,127,.12); border-radius: 99px; padding: 6px 12px; min-width: 0; }
+  .voice-on[hidden] { display: none; }
+  .voice-on svg { width: 16px; height: 16px; flex: 0 0 auto; }
+  .voice-on b { font-weight: 700; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  @media (max-width: 760px) {
+    .player { padding: 8px 10px 10px; max-height: 46vh; }
+    .player .head span { display: none; }
+    .controls { gap: 8px; margin-top: 8px; }
+    .controls .spacer { display: none; }
+    .controls .time { margin-right: auto; font-size: 17px; }
+    .controls #play { width: 48px; height: 48px; }
+    .controls .icon { width: 40px; height: 40px; }
+  }
+  .toggle { position: relative; display: inline-flex; align-items: center; gap: 6px; font-size: 14px; color: var(--muted); border: 1px solid #2f3b4d; background: #1a212b; border-radius: 99px; padding: 8px 14px; cursor: pointer; white-space: nowrap; }
+  .toggle input { position: absolute; opacity: 0; width: 0; height: 0; }
+  .toggle::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: #3a4556; }
+  .toggle:has(input:checked) { color: var(--text); border-color: #e8edf3; }
+  .toggle:has(input:checked)::before { background: #ff4d4d; }
+  .toggle:has(input:focus-visible) { outline: 2px solid #e8edf3; outline-offset: 2px; }
+
+  /* Panels wrap and stay centred: three or more across on a laptop, fewer as the window narrows. */
+  .grid { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
+  .grid .cell { flex: 1 1 max(290px, 22%); max-width: 460px; min-width: 0; }   /* 22% each: never more than four in a row. */
+  @media (max-width: 1180px) { .grid .cell { flex-basis: max(250px, 22%); } }
+  /* Two lines of name on every tile, same height, so the videos stay lined up. */
+  #app:not(.focus) .grid .cell h2 { height: 50px; overflow: hidden; align-items: flex-start; }
+  #app:not(.focus) .grid .cell h2 .name { white-space: normal; line-height: 1.25; }
+  #app:not(.focus) .grid .cell h2 i { margin-top: 5px; }
+  @media (max-width: 760px) { .grid .cell { flex-basis: 100%; max-width: none; } }
+  .cell { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; display: flex; flex-direction: column; }
+  .cell h2 { margin: 0; padding: 8px 11px 6px; font-size: 13.5px; display: flex; align-items: center; gap: 7px; }
+  .cell h2 i { width: 9px; height: 9px; border-radius: 50%; flex: 0 0 auto; }
+  .grid .cell h2 small { display: none; }   /* Size is in the ? card; the small panel keeps the room for the name. */
+  .cell h2 .rank { display: inline-flex; align-items: center; gap: 4px; font: 800 11.5px/1 var(--mono); color: var(--muted); border: 1px solid var(--line); border-radius: 6px; padding: 4px 6px; flex: 0 0 auto; }
+  .cell h2 .rank svg { width: 15px; height: 12px; }
+  .cell h2 .rank.gold { color: #1a1300; background: #ffcc33; border-color: #ffcc33; box-shadow: 0 0 10px rgba(255,204,51,.45); }
+  .cell h2 .rank.silver { color: #10151c; background: #cfd8e3; border-color: #cfd8e3; }
+  .cell h2 .rank.bronze { color: #1c0e03; background: #d9925a; border-color: #d9925a; }
+  .cell.big h2 .rank { font-size: 13px; padding: 5px 8px; }
+  .cell h2 .name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .cell.big h2 .name { white-space: normal; }
+  .cell h2 small { font-weight: 400; color: var(--muted); font-size: 12px; white-space: nowrap; }
+  .status { display: flex; align-items: center; gap: 8px; padding: 0 11px 7px; font-family: var(--mono); font-size: 13px; }
+  .status .badge { font-weight: 700; font-size: 11px; letter-spacing: .06em; border: 1.5px solid currentColor; border-radius: 5px; padding: 2px 6px; min-width: 86px; text-align: center; }
+  .status .num { font-size: 15px; font-weight: 700; min-width: 54px; }
+  .meter { flex: 1; height: 8px; border-radius: 4px; background: #1c232d; position: relative; overflow: hidden; }
+  .meter b { position: absolute; left: 0; top: 0; bottom: 0; width: 0; border-radius: 4px; }
+  .meter u { position: absolute; top: 0; bottom: 0; width: 2px; }
+  .frame { position: relative; background: #000; aspect-ratio: 16 / 9; cursor: pointer; }
+  .cell.raw .frame, .cell.big .frame { cursor: default; }
+  #app:not(.focus) .grid .cell.on-tl { border-color: #e8edf3; box-shadow: 0 0 0 1px #e8edf3; }
+  .frame canvas { width: 100%; height: 100%; display: block; }
+  .frame::after { content: ""; position: absolute; inset: 0; pointer-events: none; border: 0 solid var(--danger); }
+  .frame.s-danger::after { border-width: 5px; }
+  .frame.s-warn::after { border-width: 5px; border-color: var(--warn); }
+  .banner { position: absolute; left: 50%; bottom: 9px; transform: translateX(-50%); font: 700 11.5px/1 var(--mono); letter-spacing: .05em; padding: 6px 11px; border-radius: 99px; color: #fff; background: var(--danger); display: none; white-space: nowrap; }
+  .s-danger .banner { display: block; }
+  .s-warn .banner { display: block; background: var(--warn); color: #201400; }
+  .truth { position: absolute; left: 8px; top: 7px; font: 600 11px/1 var(--mono); padding: 5px 7px; border-radius: 5px; background: rgba(0,0,0,.65); color: #fff; display: none; }
+  .truth.on { display: block; }
+  .chart { width: 100%; height: 68px; display: block; cursor: pointer; border-top: 1px solid var(--line); }
+  .explain { padding: 7px 11px 8px; border-top: 1px solid var(--line); flex: 1; }
+  .explain { display: none; }
+  .explain .big { font-size: 13px; line-height: 1.3; color: var(--text); display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+  .pending { color: var(--muted); font-size: 12px; }
+  .verdict { font: 700 10.5px/1 var(--mono); letter-spacing: .06em; border: 1.5px solid currentColor; border-radius: 5px; padding: 3px 5px; white-space: nowrap; }
+  .explain .sub, .explain .about { display: none; }   /* The detail lives in the ? card; the panel keeps the one-line result. */
+  .explain .sub { color: var(--muted); font-size: 12.5px; margin-top: 3px; }
+  .explain .about { color: var(--muted); font-size: 12.5px; margin-top: 6px; padding-top: 6px; border-top: 1px dashed var(--line); }
+
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .seg button { border: 0; border-radius: 0; padding: 8px 14px; background: #1a212b; color: var(--muted); font-size: 14px; }
+  .seg button[aria-pressed="true"] { background: #e8edf3; color: #0b0e12; font-weight: 600; }
+  .models { display: none; gap: 6px; flex-wrap: wrap; justify-content: center; margin-bottom: 10px; }
+  .model { background: transparent; border: 1px solid var(--line); border-radius: 99px; padding: 4px 11px; font-size: 13px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+  .model i { width: 9px; height: 9px; border-radius: 50%; }
+  .model[aria-pressed="true"] { color: var(--text); background: var(--panel-2); border-color: #e8edf3; }
+  /* The main stage is sized so its whole video is visible above the player dock. */
+  #stage { display: none; max-width: min(1080px, max(420px, calc((100vh - var(--dock, 25vh) - 220px) * 1.7778))); margin: 0 auto 12px; }
+  .focus #stage { display: block; }
+  .focus .grid .cell.sel { border-color: #e8edf3; box-shadow: 0 0 0 1px #e8edf3; }
+  .focus .grid .cell.sel .promote { color: var(--muted); cursor: default; border-style: dashed; }
+  .cell.big h2 { font-size: 16px; padding: 10px 14px 8px; }
+  .cell.big .status { padding: 0 14px 10px; font-size: 15px; }
+  .cell.big .status .num { font-size: 20px; min-width: 76px; }
+  .cell.big .status .badge { font-size: 13px; min-width: 108px; padding: 3px 8px; }
+  .cell.big .meter { height: 12px; border-radius: 6px; }
+  .cell.big .banner { font-size: 15px; padding: 9px 16px; bottom: 16px; }
+  .cell.big .truth { font-size: 13px; }
+  .cell.big .chart { height: 220px; }
+  .cell.big .explain { padding: 12px 14px 14px; }
+  .cell.big .explain .big { font-size: 16px; }
+  .cell.big .verdict { font-size: 12.5px; padding: 4px 7px; }
+  .cell.big .explain .sub, .cell.big .explain .about { font-size: 14px; }
+  .promote { margin: 0 11px 10px; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel-2); font-size: 13px; display: flex; align-items: center; justify-content: center; gap: 6px; }
+  .promote:hover { border-color: #e8edf3; }
+  .promote svg { width: 14px; height: 14px; flex: 0 0 auto; }
+  .promote { display: none; }
+  .focus .grid .promote { display: flex; }   /* "Move to main stage" only exists in Theater. */
+  .help { flex: 0 0 auto; width: 22px; height: 22px; border-radius: 50%; border: 1px solid #3a4a61; background: var(--panel-2); color: var(--text); font: 700 12.5px/1 var(--mono); display: grid; place-items: center; padding: 0; }
+  .help:hover, .help:focus-visible { background: #e8edf3; color: #0b0e12; border-color: #e8edf3; }
+  .order-hint { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; margin: 0 0 8px 2px; color: var(--text); font-size: 13px; }
+  .order-hint svg { width: 30px; height: 14px; flex: 0 0 auto; fill: none; stroke: #e8edf3; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .order-hint svg[viewBox="0 0 30 22"] { height: 20px; }
+  .order-hint b { font-family: var(--mono); border: 1px solid var(--line); border-radius: 5px; padding: 1px 5px; }
+  .oh-tag { font: 700 11px/1 var(--mono); letter-spacing: .1em; color: #0b0e12; background: #e8edf3; border-radius: 5px; padding: 4px 6px; }
+  .oh-by { color: var(--muted); margin-left: 6px; }
+  .cell.raw { border-style: dashed; }
+  .rawnote { color: var(--muted); font: 400 12.5px/1 -apple-system, "Segoe UI", sans-serif; }
+  .guide-btn { margin-left: auto; display: inline-flex; align-items: center; gap: 7px; border: 1px solid #e8edf3; background: #e8edf3; color: #0b0e12; border-radius: 99px; padding: 6px 14px; font-size: 14px; font-weight: 600; }
+  .guide-btn b { width: 18px; height: 18px; border-radius: 50%; background: #0b0e12; color: #e8edf3; display: grid; place-items: center; font: 700 12px/1 var(--mono); }
+  .guide-btn:hover { background: #fff; }
+  dialog#guide { width: min(1040px, calc(100vw - 24px)); max-height: calc(100vh - 32px); padding: 0; border: 1px solid #2f3b4d; border-radius: 16px; background: var(--panel); color: var(--text); box-shadow: 0 24px 80px rgba(0,0,0,.7); }
+  dialog#guide::backdrop { background: rgba(4,6,9,.72); }
+  .g-row { display: grid; grid-template-columns: minmax(300px, 390px) 1fr; gap: 18px; align-items: start; }
+  @media (max-width: 760px) { .g-row { grid-template-columns: 1fr; } }
+  .g-fig { position: relative; padding: 0 28px; }
+  .g-fig .cell { pointer-events: none; }
+  .g-fig .promote, .g-fig .explain .sub, .g-fig .explain .about { display: none; }
+  .g-dot { position: absolute; transform: translate(-50%, -50%); width: 22px; height: 22px; border-radius: 50%; background: #e8edf3; color: #0b0e12; font: 800 12px/22px var(--mono); text-align: center; box-shadow: 0 0 0 3px rgba(11,14,18,.75), 0 2px 8px rgba(0,0,0,.6); }
+  .g-list { margin: 0; padding-left: 22px; }
+  .g-list li { margin: 0 0 8px; padding-left: 4px; }
+  .g-list li::marker { font: 800 13px var(--mono); }
+  .g-three { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 10px; }
+  @media (max-width: 760px) { .g-three { grid-template-columns: 1fr; } }
+  .g-three figure { margin: 0; }
+  .g-three canvas { width: 100%; height: auto; display: block; border-radius: 8px; border: 1px solid var(--line); }
+  .g-three figcaption { color: var(--muted); font-size: 12.5px; margin-top: 5px; }
+  .g-three figcaption b { color: var(--text); }
+  .g-ann { position: relative; }
+  .g-ann svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+  dialog#info { width: min(860px, calc(100vw - 24px)); max-height: calc(100vh - 32px); padding: 0; border: 1px solid #2f3b4d; border-radius: 16px; background: var(--panel); color: var(--text); box-shadow: 0 24px 80px rgba(0,0,0,.7); }
+  dialog#info::backdrop { background: rgba(4,6,9,.72); }
+  .info-head { position: sticky; top: 0; display: flex; align-items: center; gap: 10px; padding: 14px 18px; background: var(--panel); border-bottom: 1px solid var(--line); z-index: 1; }
+  .info-head i { width: 11px; height: 11px; border-radius: 50%; flex: 0 0 auto; }
+  .info-head h2 { margin: 0; font-size: 17px; flex: 1; }
+  .info-head button { border: 1px solid var(--line); background: var(--panel-2); border-radius: 8px; padding: 5px 12px; }
+  .info-body { padding: 14px 18px 18px; }
+  .info-body h3 { font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: 16px 0 6px; }
+  .info-body h3:first-child { margin-top: 0; }
+  .info-body p { margin: 0 0 6px; }
+  .info-body ul { margin: 0; padding-left: 18px; }
+  .info-body li { margin: 3px 0; }
+  .info-body li b { font-weight: 600; }
+  .info-body a { color: #4cc9f0; }
+  .bench-scroll { overflow-x: auto; }
+  .bench { width: 100%; border-collapse: collapse; font-size: 13px; min-width: 620px; }
+  .bench th, .bench td { text-align: right; padding: 6px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  .bench th:first-child, .bench td:first-child { text-align: left; white-space: normal; }
+  .bench th { color: var(--muted); font-weight: 600; font-size: 12px; }
+  .bench td { font-family: var(--mono); }
+  .bench td:first-child { font-family: inherit; }
+  .bench tr.me td { background: rgba(232,237,243,.10); font-weight: 700; }
+  .bench tr.me td:first-child { box-shadow: inset 3px 0 0 #e8edf3; }
+  .info-note { color: var(--muted); font-size: 12.5px; margin-top: 8px; }
+  .focus .cell:not(.big) .promote { margin: 0 8px 8px; padding: 5px 8px; font-size: 12px; }
+  .focus .grid { gap: 10px; }
+  .focus .grid .cell { flex: 1 1 190px; max-width: 250px; }
+  @media (max-width: 760px) { .focus .grid .cell { flex-basis: 45%; max-width: none; } }
+  .focus .cell:not(.big) h2 { font-size: 12px; padding: 6px 8px 4px; height: 42px; overflow: hidden; align-items: flex-start; }   /* Two lines of name, same height on every tile. */
+  .focus .cell:not(.big) h2 .name { white-space: normal; line-height: 1.25; }
+  .focus .cell:not(.big) h2 i { margin-top: 4px; }
+  .focus .cell:not(.big) h2 small, .focus .cell:not(.big) .about, .focus .cell:not(.big) .sub { display: none; }
+  .focus .cell:not(.big) .help { width: 19px; height: 19px; font-size: 11px; }
+  .focus .cell:not(.big) .status { padding: 0 8px 5px; gap: 6px; font-size: 12px; }
+  .focus .cell:not(.big) .status .badge { min-width: 0; font-size: 9.5px; padding: 1px 4px; }
+  .focus .cell:not(.big) .status .num { font-size: 13px; min-width: 44px; }
+  .focus .cell:not(.big) .chart { height: 56px; }
+  .focus .cell:not(.big) .banner { font-size: 9px; padding: 4px 7px; bottom: 5px; }
+  .focus .cell:not(.big) .explain { padding: 5px 8px 7px; }
+  .focus .cell:not(.big) .explain .big { font-size: 11.5px; gap: 5px; }
+  .focus .cell:not(.big) .verdict { font-size: 9px; padding: 2px 4px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12.5px; color: var(--muted); margin: 12px 2px 0; }
+  .legend i { display: inline-block; width: 14px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 5px; }
+  .legend .dash { background: repeating-linear-gradient(90deg, currentColor 0 4px, transparent 4px 7px); height: 2px; }
+  .case { margin: 16px 0 6px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
+  .case h3 { margin: 0 0 8px; font-size: 15px; }
+  .case h3 span { color: var(--muted); font-weight: 400; font-size: 13px; margin-left: 8px; }
+  .case-note { color: var(--muted); font-size: 12.5px; margin: 8px 0 0; }
+  .case-table { min-width: 0; }
+  .case-table td, .case-table th { text-align: left; white-space: normal; padding: 6px 7px; }
+  .case-table td { font-family: inherit; }
+  .case-table td.fa { font: 800 15px/1 var(--mono); }
+  .case-table .rank { display: inline-flex; align-items: center; gap: 4px; font: 800 11.5px/1 var(--mono); color: var(--muted); border: 1px solid var(--line); border-radius: 6px; padding: 4px 6px; white-space: nowrap; }
+  .case-table .rank svg { width: 15px; height: 12px; }
+  .case-table .rank.gold { color: #1a1300; background: #ffcc33; border-color: #ffcc33; }
+  .case-table .rank.silver { color: #10151c; background: #cfd8e3; border-color: #cfd8e3; }
+  .case-table .rank.bronze { color: #1c0e03; background: #d9925a; border-color: #d9925a; }
+  .case-table .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 7px; }
+  .notes { margin-top: 14px; color: var(--muted); font-size: 13px; }
+  .notes ul { margin: 6px 0 0; padding-left: 18px; }
+  .notes li { margin: 3px 0; }
+  .empty { padding: 40px 20px; text-align: center; color: var(--muted); border: 1px dashed var(--line); border-radius: 14px; }
+  code { font-family: var(--mono); font-size: .92em; background: var(--panel-2); padding: 1px 5px; border-radius: 4px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Collision risk, every model on the same frame</h1>
+    <p>Dashcam clips our models did not train on</p>
+    <button id="guide-open" class="guide-btn"><b>?</b> How to read this</button>
+    <a href="models.html" style="color:#4cc9f0;font-size:14px">All models</a>
+    <a href="game.html" style="color:#4cc9f0;font-size:14px">Play the brake game</a>
+    </header>
+
+  <div id="empty" class="empty" hidden>
+    No demo data found. Put <code>clips.js</code> and the <code>.mp4</code> files in the <code>data/</code> folder next to this page
+    (see <code>README.md</code>).
+  </div>
+
+  <div id="app" hidden>
+   <div class="layout">
+    <aside class="rail" id="rail-clips" aria-label="Clips">
+      <div class="rail-head"><button class="rail-btn" id="rail-clips-btn" aria-expanded="true" aria-controls="rail-clips-body" title="Show or hide the clip list">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+        <span class="rail-title">Clips</span></div>
+      <div class="rail-body" id="rail-clips-body"><div class="clips" id="clips"></div></div>
+    </aside>
+    <div class="main">
+    <div id="stage"></div>
+    <div class="grid" id="grid"></div>
+    <section class="case" id="case" aria-live="polite"></section>
+    </div>
+    <aside class="rail" id="rail-settings" aria-label="Settings">
+      <div class="rail-head"><button class="rail-btn" id="rail-settings-btn" aria-expanded="true" aria-controls="rail-settings-body" title="Show or hide the settings">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg></button>
+        <span class="rail-title">Settings</span></div>
+      <div class="rail-body" id="rail-settings-body">
+        <label class="opt" id="heat-label" hidden><span>Heatmap<small>where the model's evidence is</small></span><input type="checkbox" id="heat" checked></label>
+        <label class="opt"><span>Heatmap outline<small>white box around the hottest part</small></span><input type="checkbox" id="opt-outline" checked></label>
+        <label class="opt"><span>Alert border and banner<small>on the video at warning and danger</small></span><input type="checkbox" id="opt-alert" checked></label>
+        <label class="opt"><span>Charts under the videos<small>risk, truth zones, decision strip</small></span><input type="checkbox" id="opt-charts" checked></label>
+        <label class="opt" id="voice-label"><span>Voice warning<small>speaks the spoken callouts of the model on the timeline, in sync with the clip</small></span><input type="checkbox" id="opt-voice"></label>
+        <button class="opt-btn" id="opt-intro">Show the first-visit view again</button>
+      </div>
+    </aside>
+   </div>
+    <video id="video" playsinline muted preload="auto" style="position:absolute;width:1px;height:1px;opacity:0;pointer-events:none"></video>
+  </div>
+</div>
+
+<dialog id="guide" aria-labelledby="guide-title">
+  <div class="info-head"><h2 id="guide-title">How to read this page</h2><button id="guide-close">Close</button></div>
+  <div class="info-body" id="guide-body"></div>
+</dialog>
+
+<dialog id="info" aria-labelledby="info-title">
+  <div class="info-head"><i id="info-dot"></i><h2 id="info-title"></h2><button id="info-close">Close</button></div>
+  <div class="info-body" id="info-body"></div>
+</dialog>
+
+<div class="player" id="player" role="group" aria-label="Player" hidden>
+  <div class="head"><b>Player</b><label class="pick">Timeline shows <select id="tl-model" aria-label="Model whose risk the timeline shows"></select></label><span>Drag the timeline or click any chart to move every model together. <kbd>Space</kbd> play / pause · <kbd>←</kbd> <kbd>→</kbd> half a second</span></div>
+  <div class="track" id="track"><canvas id="timeline"></canvas><div class="tip" id="tip">0.0 s</div>
+    <input type="range" id="seek" min="0" max="10" step="0.01" value="0" aria-label="Position in the clip"></div>
+  <div class="controls">
+    <span class="playme" aria-hidden="true">play me<svg viewBox="0 0 74 50"><path d="M6 6c4 26 22 36 52 34"/><path d="M46 30l13 10-14 8"/></svg></span>
+    <button class="icon" id="play" aria-label="Play"></button>
+    <button class="icon" id="restart" aria-label="Restart from the beginning"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/></svg></button>
+    <span class="time" id="time">0.0 / 0.0</span>
+    <span class="voice-on" id="voice-ind" role="status" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.5v-13L7.500 9.500z" fill="currentColor"/><path d="M15.500 9a4 4 0 0 1 0 6M18 6.500a8 8 0 0 1 0 11"/></svg><span id="voice-txt">Voice warning on</span></span>
+    <span class="spacer"></span>
+    <label class="toggle"><input type="checkbox" id="slow">0.5× speed</label>
+    <span class="seg" role="group" aria-label="Layout"><button id="m-grid" aria-pressed="true">Grid</button><button id="m-focus" aria-pressed="false">Theater</button></span>
+  </div>
+</div>
+
+<script>   // The data files are fetched fresh on every load, so a rebuilt export shows up without clearing the cache.
+  ["clips", "heat"].forEach(n => document.write('<script src="data/' + n + ".js?" + Date.now() + '"><\/script>'));
+</script>
+<script>
+(function () {
+  const D = window.DEMO;
+  const $ = id => document.getElementById(id);
+  if (!D || !D.clips || !D.clips.length) { $("empty").hidden = false; return; }
+  // First visit: the page starts as videos and a play button. When the first clip has been played to its 20% mark,
+  // everything else fades in, and that is remembered so a reload shows the full page.
+  const store = { get: k => { try { return JSON.parse(localStorage.getItem(k) || "null"); } catch (e) { return null; } }, set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
+  const fresh = /[?&]fresh\b/.test(location.search), saved = fresh ? 0 : +store.get("fcw-demo-stage") || (store.get("fcw-demo-seen") ? 5 : 0);
+  const clipParam = new URLSearchParams(location.search).get("clip");
+  const linkedClip = fresh ? null : D.clips.find(c => c.id === clipParam);
+  let step = saved >= 1 || linkedClip ? 5 : 0, userPlayed = false, bare = step < 1;
+  const STEPS = {   // checkpoint -> what arrives
+    1: ["header", ".player .head", ".player .time", "#restart"],
+    2: [".cell .status", ".frame .banner"],
+    3: [".cell .chart", ".cell .rank", ".cell .help"],
+    4: [".rail", ".player .toggle", ".player .seg", ".player .spacer", ".tip"],
+    5: ["#case", "#stage", ".cell .promote"]
+  };
+  document.head.appendChild(Object.assign(document.createElement("style"), { textContent: Object.entries(STEPS).map(([n, sel]) =>
+    sel.map(x => `.lock${n} ${x}`).join(", ") + " { display: none !important; }\n" +
+    sel.map(x => `.arrive${n} ${x}`).join(", ") + " { animation: arrive .7s cubic-bezier(.2,.7,.2,1) both, arrive-glow 1.1s ease-out .1s; }").join("\n") +
+    "\n.lock2 .frame::after { display: none !important; }\n@media (prefers-reduced-motion: reduce) { [class*=arrive] * { animation: none !important; } }" }));
+  const lockClasses = () => { for (let n = 1; n <= 5; n++) document.body.classList.toggle("lock" + n, step < n); document.body.classList.toggle("bare", step < 1); bare = step < 1; };
+  lockClasses();
+  // Settings (right bar) and which side bars are open; remembered between visits.
+  const OPT = Object.assign({ heat: true, outline: true, alert: true, charts: true, voice: false, clips: window.innerWidth > 900, settings: false }, store.get("fcw-demo-opts") || {});
+  $("app").hidden = false; $("player").hidden = false;
+
+  const COLORS = { horizons: "#f5a524", binary: "#ff7a59", student: "#4cc9f0", student_kd: "#22e3c4", jepa_alert: "#a3e635", jepa_h3n: "#fda4af", vn_jepa_prod: "#fb923c", aplusvn: "#fde047", aplusvnext: "#60a5fa", gru: "#5ee0a0", riskprop: "#e879c9",
+                   video: "#8fa3ff", naive: "#c9b458", ttc: "#9aa7b8", teacher: "#b79cff" };
+  const ABOUT = {
+    horizons: "Looks at the current frame and the motion since 0.1 s earlier, only where vehicles are. Answers four questions at once: collision within 0.5, 1, 1.5, 2 s.",
+    binary: "Same two-frame design, one yes/no answer: is a collision coming.",
+    student: "A small video transformer that watches the last 2 s (16 frames) of raw video. Trained on yes/no labels only.",
+    student_kd: "The same small video transformer, trained to copy BADAS-Open's risk on our training clips as well as the yes/no labels.",
+    jepa_alert: "The same small video transformer, first taught to predict BADAS-Open's view of the scene 1 s and 2 s ahead, then trained to copy BADAS-Open with crash labels from the human alert time.",
+    jepa_h3n: "The same pretraining as jepa_alert (predict the scene 1 s and 2 s ahead), then trained with a 3 s warning horizon and BADAS-Open's risk as a floor on crash windows.",
+    vn_jepa_prod: "The same JEPA pretraining, then the exact production distillation recipe, then fine-tuned on Vietnamese clips like the phone model. Its curve is computed from these demo videos, from 1.9 s on.",
+    aplusvn: "Version A+ (a small video transformer that learned to imagine the next 1 to 5 s on about 123 hours of dashcam video), fine-tuned for Vietnamese roads. The newest phone model. Its curve is computed from these demo videos, from 1.9 s on.",
+    aplusvnext: "The same as A+ VN, with two crash datasets (DADA-2000 and CAP) added to the fine-tune. Its curve is computed from these demo videos, from 1.9 s on.",
+    gru: "The two-frame features fed through a memory layer, so it can use what happened earlier.",
+    riskprop: "Same two-frame design, trained from collision moments only, with risk spread backwards in time.",
+    video: "A small 3D-convolution video network on the last 16 raw frames.",
+    naive: "Baseline: one frame, no motion.",
+    ttc: "The rule the app uses today: how fast the lead vehicle's box grows. Not a learned model.",
+    teacher: "Nexar's public 332M-parameter model, far too big for a phone. Shown as the reference; it has seen these clips in training."
+  };
+  const ORDER = (D.order || Object.keys(D.models)).filter(k => D.models[k]);
+
+  // Names short enough to stay on one line in a small panel. The full name is on the main stage and in the ? card.
+  const SHORT = { horizons: "Zwager + horizons", binary: "Zwager, yes/no", student_kd: "VideoMAE2-S (student) ← BADAS-Open (teacher)", student: "VideoMAE2-S, no teacher",
+                  jepa_alert: "VideoMAE2-S ← BADAS + JEPA, alert labels", jepa_h3n: "VideoMAE2-S ← BADAS + JEPA, 3 s horizon", vn_jepa_prod: "VideoMAE2-S ← BADAS + JEPA, prod recipe + VN",
+                  aplusvn: "A+ VN (fine-tuned for Vietnam)", aplusvnext: "A+ VN + DADA/CAP (fine-tuned for Vietnam)",
+                  gru: "Zwager + GRU", riskprop: "Zwager + RiskProp", video: "X3D-S video net", naive: "Naive, one frame",
+                  ttc: "Time-to-collision rule", teacher: "BADAS-Open (V-JEPA2-L)" };
+  // What each model is, how it is built, and where it comes from (shown by the ? on each panel).
+  const KAGGLE = ["Nexar 3rd place write-up: “Two Frames Is All You Need”", "https://www.kaggle.com/competitions/nexar-collision-prediction/discussion/578712"];
+  const KAGGLE_CODE = ["3rd-place code (Zwager)", "https://github.com/maxzw/nexar-collision-prediction"];
+  const BADAS1 = ["BADAS (Nexar, 2025)", "https://arxiv.org/abs/2510.14876"];
+  const TWO_FRAME = [["Input", "the current frame and the optical flow from the frame 0.1 s earlier, both blacked out except where a vehicle detector (YOLOv8m-seg) finds vehicles."],
+                     ["Network", "two ResNet18 side by side, one for the picture (frozen ImageNet weights plus one new layer) and one for the motion; their outputs are joined."]];
+  const INFO = {
+    horizons: { what: "Our reimplementation of Max Zwager's two-frame design (3rd place in the Nexar challenge), with the output changed to answer four questions at once.",
+      built: [...TWO_FRAME, ["Output", "four yes/no answers per frame: collision within 0.5, 1.0, 1.5 and 2.0 s. Their average is the risk."],
+              ["Training", "1,500 Nexar training videos; needs only the collision time of each video. Scored on the average of the last three frames."]],
+      refs: [KAGGLE, KAGGLE_CODE, ["Accident Anticipation via Temporal Occurrence Prediction (NeurIPS 2025)", "https://arxiv.org/abs/2510.22260"]] },
+    binary: { what: "Our reimplementation of Max Zwager's two-frame design, 3rd place in the Nexar challenge, as his write-up describes it.",
+      built: [...TWO_FRAME, ["Output", "one yes/no answer per frame: is a collision coming."],
+              ["Training", "frames between the annotator's alert time and the collision are “yes”, normal driving is “no”, frames before the alert are not used."]],
+      refs: [KAGGLE, KAGGLE_CODE] },
+    riskprop: { what: "Zwager's two-frame network, trained the RiskProp way: only the collision moment is labelled.",
+      built: [...TWO_FRAME, ["Output", "one risk per frame."],
+              ["Training", "the collision frame is the only label. Risk is spread backwards through the video, with a rule that risk should not fall as the collision gets closer."]],
+      refs: [["RiskProp: Collision-Anchored Self-Supervised Risk Propagation (CVPR 2026)", "https://arxiv.org/abs/2603.27165"], KAGGLE] },
+    gru: { what: "Zwager's two-frame features with a memory layer on top, so the risk can depend on what happened earlier.",
+      built: [...TWO_FRAME, ["Memory", "a one-direction GRU over the frame features (one direction, so it can run live)."],
+              ["Training", "an exponential loss that penalises a late warning more than an early one, as in the dashcam accident-anticipation work of Chan et al."]],
+      refs: [["Anticipating Accidents in Dashcam Videos (Chan et al., ACCV 2016), the exponential loss", null], KAGGLE] },
+    video: { what: "A small 3D-convolution video network on raw frames, trained end to end with BADAS's recipe.",
+      built: [["Input", "the last 16 raw frames at 10 per second, 256 × 144. No vehicle mask, no optical flow."],
+              ["Network", "X3D-S (3.0M parameters), starting from Kinetics weights."],
+              ["Training", "a window is “yes” when it ends within 1.5 s of the collision; flips and brightness changes as augmentation."]],
+      refs: [["X3D: Expanding Architectures for Efficient Video Recognition (CVPR 2020)", "https://arxiv.org/abs/2004.04730"], BADAS1] },
+    naive: { what: "The baseline every other model has to beat: one picture, no motion, no memory.",
+      built: [["Input", "the current frame only."], ["Network", "one ResNet18 with ImageNet weights."], ["Training", "the same yes/no labels as the 3rd-place model."]],
+      refs: [["Deep Residual Learning for Image Recognition (ResNet, 2015)", "https://arxiv.org/abs/1512.03385"]] },
+    ttc: { what: "The rule the Khoảng cách app uses today. It is not a learned model.",
+      built: [["Input", "the height of the lead vehicle's detection box over the last 0.6 s."],
+              ["Rule", "time to collision = 1 ÷ the growth rate of the box height; the risk rises as that time drops under about 2.5 s."],
+              ["Limits", "blind to anything that is not the vehicle straight ahead, and to a vehicle that is not yet growing in the picture."]],
+      refs: [["The app's own rule (ios/DistanceCamera/WarningRules.swift)", null]] },
+    student: { what: "Our phone-size video transformer (VideoMAE V2 ViT-S backbone), trained on yes/no labels only. The baseline for the taught version.",
+      built: [["Input", "the last 2 s of raw video: 16 frames at 8 per second, 224 px."],
+              ["Network", "VideoMAE V2 ViT-S (21.9M parameters), starting from weights distilled from the giant VideoMAE V2 model."],
+              ["Training", "BADAS's recipe scaled down: “yes” when a window ends within 1.5 s of the collision, “no” 2.5 s or more before it; layer-wise learning rates."]],
+      refs: [["VideoMAE V2 (CVPR 2023)", "https://arxiv.org/abs/2303.16727"], BADAS1] },
+    student_kd: { what: "The same VideoMAE V2 ViT-S backbone, taught by BADAS-Open (a V-JEPA 2 ViT-L model). Our best model before the JEPA-pretrained versions.",
+      built: [["Input", "the last 2 s of raw video: 16 frames at 8 per second, 224 px."],
+              ["Network", "VideoMAE V2 ViT-S (21.9M parameters), 15 times smaller than its teacher."],
+              ["Training", "BADAS-Open scored 20,467 training windows; the student learns to match those risks (60%) as well as the yes/no labels (40%), then labels only for the last quarter. The recipe follows BADAS-2.0's distillation."]],
+      refs: [["BADAS-2.0, the distillation recipe (Nexar, 2026)", "https://arxiv.org/abs/2604.05767"], ["VideoMAE V2 (CVPR 2023)", "https://arxiv.org/abs/2303.16727"], BADAS1] },
+    jepa_alert: { what: "The student_kd network (VideoMAE V2 ViT-S), given an extra pretraining step that teaches it where the traffic is heading, then distilled from BADAS-Open with crash labels taken from Nexar's human alert time. Our best model on the official test.",
+      built: [["Input", "the last 2 s of raw video: 16 frames at 8 per second, 224 px."],
+              ["Network", "VideoMAE V2 ViT-S (21.9M parameters), the same as student_kd."],
+              ["Pretraining (JEPA)", "starting from student_kd, the student sees the past 2 s and learns to predict BADAS-Open's frozen V-JEPA 2 feature (768 numbers) for the 2 s window ending 1 s and 2 s later. No crash labels, so every Nexar training clip and the Vietnamese training clips count."],
+              ["Training", "then fine-tuned like student_kd on Nexar only: copy BADAS-Open's risk as well as the yes/no labels, with a window counted as “yes” from the annotator's alert time (when the danger becomes visible) to the collision. BADAS-Open's scores used as they are."]],
+      refs: [["V-JEPA: predicting the future in feature space (Meta, 2024)", "https://arxiv.org/abs/2404.08471"], ["V-JEPA 2 (Meta, 2025)", "https://arxiv.org/abs/2506.09985"], ["BADAS-2.0, the distillation recipe (Nexar, 2026)", "https://arxiv.org/abs/2604.05767"], ["VideoMAE V2 (CVPR 2023)", "https://arxiv.org/abs/2303.16727"]] },
+    jepa_h3n: { what: "The same JEPA-pretrained student as jepa_alert, fine-tuned with the 3 s horizon recipe instead. It scores high on most clips, so its warning levels sit near the top of the scale.",
+      built: [["Input", "the last 2 s of raw video: 16 frames at 8 per second, 224 px."],
+              ["Network", "VideoMAE V2 ViT-S (21.9M parameters), the same as student_kd."],
+              ["Pretraining (JEPA)", "as jepa_alert: predict BADAS-Open's V-JEPA 2 scene feature 1 s and 2 s ahead, no labels needed."],
+              ["Training", "Nexar only: “yes” when a window ends within 3 s of the collision, “no” 4.5 s or more before it; copy BADAS-Open's risk with a floor of 0.9 on crash windows, as well as the labels. The only difference from our earlier h3n run is the pretraining."]],
+      refs: [["V-JEPA: predicting the future in feature space (Meta, 2024)", "https://arxiv.org/abs/2404.08471"], ["BADAS-2.0, the distillation recipe (Nexar, 2026)", "https://arxiv.org/abs/2604.05767"], ["VideoMAE V2 (CVPR 2023)", "https://arxiv.org/abs/2303.16727"]] },
+    vn_jepa_prod: { what: "The JEPA-pretrained student distilled from BADAS-Open with the exact production recipe (jepa_prod: official test public 0.907 / private 0.900), then fine-tuned on Vietnamese clips with the phone model's settings. On the iPhone as 'Video 16 khung · JEPA prod (VN)'. Not scored on the official test after the Vietnamese fine-tune, so it has no benchmark rank.",
+      built: [["Input", "the last 2 s of raw video: 16 frames at 8 per second, 224 px."],
+              ["Network", "VideoMAE V2 ViT-S (21.9M parameters), the same as student_kd."],
+              ["Pretraining (JEPA)", "as jepa_alert: predict BADAS-Open's V-JEPA 2 scene feature 1 s and 2 s ahead, no labels needed."],
+              ["Training", "the production distillation recipe on Nexar unchanged, then the Vietnamese fine-tune. On Vietnamese val+test clips at 0.7 with 2 readings it warns 83.9% of crashes (phone model 80.6%) with 17.1% of normal clips warned (19.1%)."],
+              ["This page", "risk and heat map from the phone package's graph on the demo mp4 frames; warning levels 0.85 / 0.95 as on the iPhone (chosen on the Vietnamese clips)."]],
+      refs: [["V-JEPA: predicting the future in feature space (Meta, 2024)", "https://arxiv.org/abs/2404.08471"], ["BADAS-2.0, the distillation recipe (Nexar, 2026)", "https://arxiv.org/abs/2604.05767"], ["VideoMAE V2 (CVPR 2023)", "https://arxiv.org/abs/2303.16727"]] },
+    aplusvn: { what: "Version A+ (our best Nexar model, which learned to imagine the scene 1 to 5 s ahead) fine-tuned on Nexar and Vietnamese clips. On the iPhone as 'student_version_a_plus_vn'. Fine-tuned for Vietnam, so it has no official Nexar score and is ranked by the Vietnamese test, not by the benchmark table: VN test AP 0.857 (83 crash or near-miss clips against 225 normal ones; the previous phone model scores 0.828 on the same test). Its Nexar-proxy mAP on our held-out split is 0.880.",
+      built: [["Input", "the last 2 s of raw video: 16 frames at 8 per second, 224 px."],
+              ["Network", "VideoMAE V2 ViT-S (21.9M parameters), the same as student_kd."],
+              ["Pretraining", "version A+: imagination of the next 1 to 5 s, learned on about 123 hours of dashcam video (Nexar, Vietnam, BDD100K, DrivingDojo, CAP, DADA)."],
+              ["Training", "fine-tuned on Nexar plus Vietnamese clips (AplusVN_alert.pt), keeping the epoch that was best on the Vietnamese validation clips."],
+              ["Warning levels", "0.96 / 0.98, as in the app (Thresholds.swift). Calibrated on Vietnamese val and test clips: 48 / 30 false alerts per hour of normal driving, crash recall 82% / 76%, near-miss recall 59% / 49% (the old phone model at 0.90 / 0.971: 71 / 41 per hour, 82% / 65%)."],
+              ["This page", "risk from the app's own Core ML package, run on the demo mp4 frames with the app's preprocessing, one reading every 1/8 s from 1.9 s on. No heat map."]],
+      refs: [["Version A+ notes and results (docs/SUMMARY_2026-11-28.md)", null], ["Threshold calibration (eval/results/fcw/calib_2026-11-28.md)", null], ["VideoMAE V2 (CVPR 2023)", "https://arxiv.org/abs/2303.16727"]] },
+    aplusvnext: { what: "A+ VN with two crash datasets added to the Vietnamese fine-tune: DADA-2000 and CAP. On the iPhone as 'student_version_a_plus_vn_ext'. Fine-tuned for Vietnam, so it has no official Nexar score and is ranked by the Vietnamese test: VN test AP 0.839 against 0.857 for A+ VN, so the extra crash data did not help there. Nexar-proxy mAP 0.880, the same as A+ VN.",
+      built: [["Input", "the last 2 s of raw video: 16 frames at 8 per second, 224 px."],
+              ["Network", "VideoMAE V2 ViT-S (21.9M parameters), the same as A+ VN."],
+              ["Training", "as A+ VN, with DADA-2000 and CAP crash clips added (AplusVN_all.pt)."],
+              ["Warning levels", "0.98 / 0.985, as in the app. 48 / 33 false alerts per hour of normal Vietnamese driving, crash recall 82% / 76%, near-miss recall 53% / 45%."],
+              ["This page", "risk from the app's own Core ML package, run on the demo mp4 frames, one reading every 1/8 s from 1.9 s on. No heat map."]],
+      refs: [["Threshold calibration (eval/results/fcw/calib_2026-11-28.md)", null], ["VideoMAE V2 (CVPR 2023)", "https://arxiv.org/abs/2303.16727"]] },
+    teacher: { what: "Nexar's public collision-anticipation model. Too large for a phone; we use it as the reference and as the teacher.",
+      built: [["Input", "16 frames at 8 per second, resized and centre-cropped to 256 px."],
+              ["Network", "V-JEPA 2 ViT-L video encoder with an attention-pooling head (331.6M parameters)."],
+              ["Training", "by Nexar, on their own dashcam data, which includes the Nexar challenge's training videos. We only run it."]],
+      refs: [BADAS1, ["BADAS-Open weights and code", "https://github.com/getnexar/BADAS-Open"], ["V-JEPA 2 (Meta, 2025)", "https://arxiv.org/abs/2506.09985"]] }
+  };
+  // Official Nexar test, 1,344 clips, scored with Nexar's script: public mAP, private mAP, AP and AUC over all clips,
+  // false-alarm rate at 80% recall, recall at 5% false alarms. From report_zoo.json, report_student*.json and our BADAS-Open run.
+  const BENCH = { teacher: [0.908, 0.900, 0.903, 0.906, 0.159, 0.591], student_kd: [0.893, 0.886, 0.891, 0.903, 0.152, 0.598],
+    jepa_alert: [0.9094, 0.8978, 0.9025, 0.9069, 0.1622, 0.5685], jepa_h3n: [0.905, 0.8913, 0.896, 0.9052, 0.1592, 0.5387],
+    horizons: [0.878, 0.885, 0.882, 0.880, 0.196, 0.490], binary: [0.855, 0.879, 0.868, 0.878, 0.185, 0.506],
+    student: [0.848, 0.855, 0.857, 0.867, 0.235, 0.479], gru: [0.823, 0.853, 0.844, 0.863, 0.225, 0.376],
+    riskprop: [0.805, 0.816, 0.819, 0.812, 0.311, 0.360], video: [0.709, 0.809, 0.771, 0.775, 0.418, 0.265],
+    naive: [0.737, 0.750, 0.740, 0.770, 0.402, 0.229], ttc: [0.612, 0.604, 0.593, 0.591, 1.0, 0.138] };
+  // Panels run best to worst, left to right then top to bottom, by AP over all official test clips.
+  // A+ VN and A+ VN + DADA/CAP were fine-tuned for Vietnam and never scored on the official test. They sit where their
+  // Nexar-proxy mAP (0.880, our held-out split, not an official number) falls and carry a "VN" tag; the crowns stay official.
+  const VNRANK = { aplusvn: "VN test AP 0.857", aplusvnext: "VN test AP 0.839" }, PROXY = { aplusvn: 0.880, aplusvnext: 0.880 };
+  const rankKey = k => BENCH[k] ? BENCH[k][2] : PROXY[k] != null ? PROXY[k] : -1;
+  ORDER.sort((a, b) => rankKey(b) - rankKey(a));
+  function openInfo(k) {
+    const m = D.models[k], info = INFO[k] || { what: "", built: [], refs: [] }, pc = v => (v * 100).toFixed(1) + "%";
+    $("info-dot").style.background = COLORS[k]; $("info-title").textContent = m.name;
+    const rows = Object.keys(BENCH).filter(x => D.models[x]).sort((a, b) => BENCH[b][2] - BENCH[a][2]).map(x => {
+      const mx = D.models[x], b = BENCH[x], p = mx.parameters_m;
+      return `<tr class="${x === k ? "me" : ""}"><td>${mx.name}</td><td>${p ? p + "M" : "–"}</td><td>${b[0].toFixed(3)}</td><td>${b[1].toFixed(3)}</td>` +
+             `<td>${b[2].toFixed(3)}</td><td>${b[3].toFixed(3)}</td><td>${pc(b[4])}</td><td>${pc(b[5])}</td></tr>`; }).join("");
+    const o = outcome(clip, k);
+    $("info-body").innerHTML =
+      `<h3>On this clip (#${clip.id}, ${clip.label ? "collision at " + clip.anchor.toFixed(1) + " s" : "normal driving"})</h3>` +
+        `<p><b style="color:${TONE[o.tone]}">${o.tag}</b> · ${o.text}. ${o.sub}</p>` +
+      `<h3>What it is</h3><p>${info.what}</p>` +
+      `<h3>How it is built</h3><ul>${info.built.map(([a, b]) => `<li><b>${a}:</b> ${b}</li>`).join("")}` +
+        `<li><b>Size:</b> ${m.parameters_m ? m.parameters_m + " million parameters" : "no parameters"}.</li></ul>` +
+      `<h3>Papers and code</h3><ul>${info.refs.map(([t, u]) => `<li>${u ? `<a href="${u}" target="_blank" rel="noopener">${t}</a>` : t}</li>`).join("")}</ul>` +
+      `<h3>Benchmark against the other models</h3><div class="bench-scroll"><table class="bench">` +
+        `<tr><th>Model</th><th>Size</th><th>Public mAP</th><th>Private mAP</th><th>All AP</th><th>All AUC</th><th>False alarms at 80% recall</th><th>Recall at 5% false alarms</th></tr>${rows}</table></div>` +
+      `<p class="info-note">Official Nexar test, 1,344 clips (half end just before a collision), scored with Nexar's own script. Higher is better except false alarms at 80% recall, where lower is better. One training run per model, so gaps of about 0.01 are not reliable. BADAS-Open's row is the public model run by us. A+ VN and A+ VN + DADA/CAP were fine-tuned for Vietnam and have no official score, so they are not in this table. Every model with its Vietnamese results: <a href="models.html">All models</a>.</p>`;
+    $("info").showModal();
+  }
+  $("info-close").onclick = () => $("info").close();
+  $("info").addEventListener("click", e => { if (e.target === $("info")) $("info").close(); });
+  const TONE = { none: "#8b98a9", ok: "#35d07f", warn: "#f5b83d", danger: "#ff4d4d" };
+  const LABEL = { none: "NO READING", ok: "NORMAL", warn: "WARNING", danger: "DANGER" };
+  const video = $("video");
+  // Heatmaps: for each clip and model, one 18 x 32 grid per reading (uint8), from data/heat.js when it exists.
+  const HEAT = window.DEMO_HEAT || null, HG = D.heat || { w: 32, h: 18 };
+  const heatCache = {}, heatCanvas = document.createElement("canvas");
+  heatCanvas.width = HG.w; heatCanvas.height = HG.h;
+  const heatCtx = heatCanvas.getContext("2d"), heatPixels = heatCtx.createImageData(HG.w, HG.h);
+  function heatBytes(clipId, key) {
+    const id = clipId + "|" + key;
+    if (!(id in heatCache)) {
+      const raw = HEAT && HEAT[clipId] && HEAT[clipId][key];
+      heatCache[id] = raw ? Uint8Array.from(atob(raw), c => c.charCodeAt(0)) : null;
+    }
+    return heatCache[id];
+  }
+  function indexAt(series, t) {
+    const ts = series.t; let lo = 0, hi = ts.length - 1, at = -1;
+    while (lo <= hi) { const m = (lo + hi) >> 1; if (ts[m] <= t + 1e-6) { at = m; lo = m + 1; } else hi = m - 1; }
+    if (at < 0 && ts.length && ts[0] - t <= 0.25) at = 0;
+    return at < 0 || t - ts[at] > 0.4 ? -1 : at;
+  }
+  // Draws the model's heatmap for time t over its frame; stronger when the risk is higher.
+  // Paints one heatmap frame into the small off-screen canvas. Cyan = some evidence, magenta = most:
+  // colours a tail light or a street lamp never has, so the overlay does not read as glare.
+  function heatLayer(bytes, i, strength) {
+    const n = HG.w * HG.h, px = heatPixels.data;
+    if (i < 0 || (i + 1) * n > bytes.length) return false;
+    let top = 1;                       // Each frame is scaled to its own hottest cell, so the shape always shows;
+    for (let k = 0; k < n; k++) top = Math.max(top, bytes[i * n + k]);   // how strong it looks follows the risk.
+    for (let k = 0; k < n; k++) {
+      const v = bytes[i * n + k] / top;
+      px[4 * k] = Math.round(190 * v); px[4 * k + 1] = Math.round(229 + 26 * v); px[4 * k + 2] = Math.round(255 * (1 - v));
+      px[4 * k + 3] = Math.round(150 * Math.pow(v, 1.5) * strength);   // Translucent: the vehicle stays visible under it.
+    }
+    heatCtx.putImageData(heatPixels, 0, 0);
+    return true;
+  }
+  // A stepped white outline around the hottest half of the map. Light in a scene never has a hard, blocky edge,
+  // so the outline marks the overlay as something drawn on the picture.
+  function heatOutline(ctx, W, H, bytes, i, strength) {
+    const n = HG.w * HG.h, cw = W / HG.w, ch = H / HG.h;
+    let top = 1;
+    for (let k = 0; k < n; k++) top = Math.max(top, bytes[i * n + k]);
+    const hot = (x, y) => x >= 0 && y >= 0 && x < HG.w && y < HG.h && bytes[i * n + y * HG.w + x] >= 0.5 * top;
+    ctx.save(); ctx.strokeStyle = `rgba(255,255,255,${0.35 + 0.6 * strength})`; ctx.lineWidth = Math.max(1.2, W / 420); ctx.beginPath();
+    for (let y = 0; y < HG.h; y++) for (let x = 0; x < HG.w; x++) {
+      if (!hot(x, y)) continue;
+      if (!hot(x, y - 1)) { ctx.moveTo(x * cw, y * ch); ctx.lineTo((x + 1) * cw, y * ch); }
+      if (!hot(x, y + 1)) { ctx.moveTo(x * cw, (y + 1) * ch); ctx.lineTo((x + 1) * cw, (y + 1) * ch); }
+      if (!hot(x - 1, y)) { ctx.moveTo(x * cw, y * ch); ctx.lineTo(x * cw, (y + 1) * ch); }
+      if (!hot(x + 1, y)) { ctx.moveTo((x + 1) * cw, y * ch); ctx.lineTo((x + 1) * cw, (y + 1) * ch); }
+    }
+    ctx.stroke(); ctx.restore();
+  }
+  // Draws the model's heatmap for time t over its frame; stronger when the risk is higher.
+  function drawHeat(cell, t, risk, c = clip) {
+    const bytes = heatBytes(c.id, cell.key), s = c.series[cell.key];
+    if (!bytes || !s || risk == null) return;
+    const i = indexAt(s, t), strength = 0.25 + 0.75 * Math.min(1, risk / Math.max(cell.th.warn, 0.05));
+    if (!heatLayer(bytes, i, strength)) return;
+    cell.pctx.imageSmoothingEnabled = true; cell.pctx.imageSmoothingQuality = "high";
+    cell.pctx.drawImage(heatCanvas, 0, 0, cell.pic.width, cell.pic.height);
+    if (OPT.outline) heatOutline(cell.pctx, cell.pic.width, cell.pic.height, bytes, i, strength);
+  }
+  if (HEAT) $("heat-label").hidden = false;
+  let clip = linkedClip || D.clips[0];
+  let scrub = null, pending = null, dragging = false;   // Slider scrubbing state (see seek()).
+
+  // The reading a model has at time t: its latest value, held for up to 0.4 s.
+  function valueAt(series, t) {
+    const ts = series.t; let lo = 0, hi = ts.length - 1, at = -1;
+    while (lo <= hi) { const m = (lo + hi) >> 1; if (ts[m] <= t + 1e-6) { at = m; lo = m + 1; } else hi = m - 1; }
+    if (at < 0 && ts.length && ts[0] - t <= 0.25) at = 0;
+    return at < 0 || t - ts[at] > 0.4 ? null : series.v[at];
+  }
+  const level = (v, th) => v == null ? "none" : v >= th.danger ? "danger" : v >= th.warn && v > 0 ? "warn" : "ok";
+
+  // What a model did on a clip, measured against its own levels.
+  // A verdict (tag) and a plain sentence (text) that can be read without knowing the scoring rules; sub explains why.
+  function outcome(c, key) {
+    const s = c.series[key], th = D.thresholds[key];
+    if (!s || !s.t.length) return { tag: "NO DATA", tone: "none", text: "not run on this clip", sub: "This model was not run on this clip." };
+    const upto = s.t.map((t, i) => [t, s.v[i]]).filter(p => p[0] <= c.anchor + 1e-6);
+    const first = lv => { const p = upto.find(p => p[1] >= th[lv] && p[1] > 0); return p ? p[0] : null; };
+    const peak = Math.max(...upto.map(p => p[1]));
+    const w = first("warn"), d = first("danger");
+    if (c.label === 1) {
+      if (w == null) return { tag: "MISSED", tone: "danger", text: "no warning before the crash",
+                              sub: `Its risk peaked at ${(peak * 100).toFixed(0)}% and never reached its warning level before the collision.` };
+      const lead = (c.anchor - w).toFixed(1);
+      if (c.alert != null && w < c.alert - 0.5)
+        return { tag: "TOO EARLY", tone: "warn", text: `warned ${lead} s before the crash`,
+                 sub: `It first warned ${lead} s before the collision, but danger only became visible ${(c.anchor - c.alert).toFixed(1)} s before it (the annotator's alert time). A warning with nothing to see yet counts as a false alarm in our scoring.` };
+      return { tag: "ON TIME", tone: "ok", text: `warned ${lead} s before the crash`,
+               sub: `It first warned ${lead} s before the collision, after danger became visible. ` + (d == null ? "It never reached its danger level." : `It reached its danger level ${(c.anchor - d).toFixed(1)} s before the collision.`) };
+    }
+    return w == null ? { tag: "CORRECT", tone: "ok", text: "stayed quiet, no crash", sub: `Nothing happens in this clip and it never warned. Its risk peaked at ${(peak * 100).toFixed(0)}%, under its warning level.` }
+                     : { tag: "FALSE ALARM", tone: "danger", text: `warned at ${w.toFixed(1)} s, no crash`, sub: `Nothing happens in this clip, but it crossed its warning level at ${w.toFixed(1)} s. Its risk peaked at ${(peak * 100).toFixed(0)}%.` };
+  }
+
+  // ---- build
+  D.clips.forEach(c => {
+    const b = document.createElement("button");
+    b.className = "clip";
+    b.innerHTML = `<span class="id">#${c.id}</span><span class="tag ${c.label ? "pos" : "neg"}">${c.label ? "Collision" : "Normal"}</span>`;
+    b.onclick = () => select(c);
+    c.button = b; $("clips").appendChild(b);
+  });
+  const PAD = { l: 34, r: 8, t: 5, b: 15 };
+  // Press and drag on a panel's chart to scrub, exactly like the player's timeline. Every panel follows.
+  let chartDrag = false;
+  function scrubOn(canvas, key) {
+    const at = e => { const r = canvas.getBoundingClientRect(); seek((e.clientX - r.left - PAD.l) / (r.width - PAD.l - PAD.r) * clip.duration); };
+    canvas.style.touchAction = "none";
+    canvas.addEventListener("pointerdown", e => { chartDrag = true; if (key && key !== shown) setMode(mode, key);   /* this model's chart becomes the timeline */ try { canvas.setPointerCapture(e.pointerId); } catch (x) {} at(e); });
+    canvas.addEventListener("pointermove", e => { if (chartDrag && (e.buttons || e.pointerType === "touch")) at(e); });
+    ["pointerup", "pointercancel", "lostpointercapture"].forEach(n => canvas.addEventListener(n, () => { chartDrag = false; if (!video.seeking && pending == null) scrub = null; }));
+  }
+  // The clip with nothing drawn on it, and what the dataset itself says about it.
+  function makeRaw(host) {
+    const el = document.createElement("section");
+    el.className = "cell raw";
+    el.innerHTML =
+      `<h2><i style="background:#8b98a9"></i><span class="name" title="The clip exactly as recorded">Original video</span>` +
+      `<button class="help" aria-label="How to read this page" title="How to read this page">?</button></h2>` +
+      `<div class="status"><span class="badge" style="color:#8b98a9">NO MODEL</span><span class="rawnote">nothing drawn on it</span></div>` +
+      `<div class="frame"><canvas width="640" height="360"></canvas><div class="truth">Collision happened here</div></div>` +
+      `<canvas class="chart"></canvas>` +
+      "";
+    host.appendChild(el);
+    const q = x => el.querySelector(x);
+    const cell = { raw: true, el, frame: q(".frame"), pic: q(".frame canvas"), truth: q(".truth"), chart: q(".chart") };
+    cell.pctx = cell.pic.getContext("2d"); cell.cctx = cell.chart.getContext("2d");
+    scrubOn(cell.chart);
+    q(".help").addEventListener("click", openGuide);
+    return cell;
+  }
+  // The raw panel's strip: what the annotator marked. Green = nothing to react to yet, amber = danger visible, white = impact.
+  function drawTruth(cell, t, c = clip) {
+    const cv = cell.chart, ctx = cell.cctx, r = cv.getBoundingClientRect(), d = window.devicePixelRatio || 1;
+    if (!r.width) return;
+    if (cv.width !== Math.round(r.width * d) || cv.height !== Math.round(r.height * d)) { cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d); }
+    ctx.setTransform(d, 0, 0, d, 0, 0);
+    const W = r.width, H = r.height, w = W - PAD.l - PAD.r, y0 = PAD.t + 2, h = H - PAD.t - PAD.b - 4, X = x => PAD.l + x / c.duration * w;
+    ctx.clearRect(0, 0, W, H);
+    const band = (a, b, fill, text, color) => {
+      if (b <= a) return;
+      ctx.fillStyle = fill; ctx.fillRect(X(a), y0, X(b) - X(a), h);
+      if (X(b) - X(a) > 34) { ctx.fillStyle = color; ctx.font = "600 10px -apple-system, Segoe UI, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(text, (X(a) + X(b)) / 2, y0 + h / 2); }
+    };
+    if (c.label === 1) {
+      const a = c.alert != null ? Math.max(0, c.alert) : c.anchor;
+      band(0, a, "rgba(53,208,127,.20)", "nothing to see yet", "#6fe0a6");
+      band(a, c.anchor, "rgba(245,184,61,.38)", "danger", "#ffd27a");
+      band(c.anchor, c.duration, "rgba(255,255,255,.14)", "after", "#c5cdd8");
+      ctx.fillStyle = "#ff4d4d"; ctx.fillRect(X(c.anchor) - 1.5, y0 - 2, 3, h + 4);
+    } else band(0, c.duration, "rgba(53,208,127,.20)", "normal driving, nothing happens", "#6fe0a6");
+    ctx.fillStyle = "#8b98a9"; ctx.font = "10px ui-monospace, Menlo, monospace"; ctx.textAlign = "center"; ctx.textBaseline = "top";
+    for (let x = 0; x <= c.duration; x += 2) ctx.fillText(x + "s", X(x), H - PAD.b + 4);
+    ctx.textAlign = "right"; ctx.textBaseline = "middle"; ctx.fillText("truth", PAD.l - 5, y0 + h / 2);
+    ctx.fillStyle = "#e8edf3"; ctx.fillRect(X(t) - 0.6, PAD.t, 1.2, H - PAD.t - PAD.b);
+  }
+  // Rank on the benchmark, shown on each card: a crown for the top three (gold, silver, bronze), a numbered tag after.
+  const CROWN = '<svg viewBox="0 0 24 18" aria-hidden="true"><path d="M2 16h20l1.5-11-6 4.5L12 1 6.5 9.5 .5 5z" fill="currentColor"/></svg>';
+  function rankBadge(n, k) {
+    if (k && VNRANK[k]) return `<span class="rank" title="Fine-tuned for Vietnam: no official Nexar score, ranked by the Vietnamese test (${VNRANK[k]}). Placed by its Nexar-proxy mAP 0.880.">#${n} VN</span>`;
+    const medal = ["gold", "silver", "bronze"][n - 1], word = ["Best", "2nd", "3rd"][n - 1];
+    return medal ? `<span class="rank ${medal}" title="Rank ${n} on the benchmark (AP on the official test)">${CROWN}${word}</span>`
+                 : `<span class="rank" title="Rank ${n} on the benchmark (AP on the official test)">#${n}</span>`;
+  }
+  function makeCell(k, host, big) {
+    const m = D.models[k], th = D.thresholds[k], el = document.createElement("section");
+    el.className = big ? "cell big" : "cell";
+    el.innerHTML =
+      `<h2><i style="background:${COLORS[k]}"></i>${rankBadge(ORDER.indexOf(k) + 1, k)}<span class="name" title="${m.name}">${big ? m.name : SHORT[k] || m.name}</span><small>${m.parameters_m ? m.parameters_m + "M" : "rule"}</small>` +
+      `<button class="help" aria-label="About ${m.name}: how it is built, papers and benchmark" title="About this model">?</button></h2>` +
+      `<div class="status"><span class="badge">–</span><span class="num">–</span>` +
+      `<span class="meter"><b></b><u style="left:${th.warn * 100}%;background:#f5b83d"></u><u style="left:${th.danger * 100}%;background:#ff4d4d"></u></span></div>` +
+      `<div class="frame"><canvas width="640" height="360"></canvas><div class="truth">Collision happened here</div><div class="banner"></div></div>` +
+      `<canvas class="chart"></canvas>` +
+      `<button class="promote" aria-label="Move ${m.name} to the main stage"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5"/></svg>Move to main stage</button>`;
+    host.appendChild(el);
+    const q = s => el.querySelector(s);
+    const cell = { key: k, th, frame: q(".frame"), pic: q(".frame canvas"), badge: q(".badge"), num: q(".num"), fill: q(".meter b"),
+                   banner: q(".banner"), truth: q(".truth"), chart: q(".chart") };
+    cell.pctx = cell.pic.getContext("2d"); cell.cctx = cell.chart.getContext("2d");
+    scrubOn(cell.chart, k);
+    cell.frame.addEventListener("click", () => { if (k !== shown) setMode(mode, k); });   /* a click on the video puts this model on the timeline */
+    cell.el = el; cell.promote = q(".promote");
+    q(".help").addEventListener("click", e => { e.stopPropagation(); openInfo(k); });
+    if (!big) {
+      cell.promote.addEventListener("click", () => { if (mode === "grid" || k !== shown) setMode("focus", k); });
+    }
+    return cell;
+  }
+  const raw = makeRaw($("grid"));
+  const cells = ORDER.map(k => makeCell(k, $("grid"), false));
+  let stage = null;   // The main-stage panel: a large copy of the selected model. The grid below keeps its order.
+
+  // ---- layout: grid (every model) or theater (one model, large)
+  let mode = "grid", shown = ORDER[0];   // The model on the timeline and the main stage. Starts as the best by benchmark.
+  let loaded = null;   // The clip whose video is actually in the player.
+  const visible = () => mode === "grid" ? [raw, ...cells] : [stage, raw, ...cells];
+  function setMode(next, key) {
+    mode = next; if (key) shown = key;
+    $("app").classList.toggle("focus", mode === "focus");
+    ["grid", "focus"].forEach(m => $("m-" + m).setAttribute("aria-pressed", mode === m));
+    if (!stage || stage.key !== shown) { $("stage").innerHTML = ""; stage = makeCell(shown, $("stage"), true); }
+    cells.forEach(c => {
+      const sel = mode === "focus" && c.key === shown;
+      c.el.classList.toggle("sel", sel); c.el.classList.toggle("on-tl", c.key === shown);
+      c.promote.lastChild.textContent = sel ? "On main stage" : "Move to main stage";
+      c.promote.firstChild.style.display = sel ? "none" : "";
+    });
+    $("tl-model").value = shown;
+    render();
+    try { localStorage.setItem("fcw-demo-view", JSON.stringify({ mode, shown })); } catch (e) {}
+  }
+  ORDER.forEach(k => { const o = document.createElement("option"); o.value = k; o.textContent = `${ORDER.indexOf(k) + 1} · ${D.models[k].name}`; $("tl-model").appendChild(o); });
+  $("tl-model").onchange = e => setMode(mode, e.target.value);
+  $("m-grid").onclick = () => setMode("grid");
+  $("m-focus").onclick = () => setMode("focus");
+  try { const saved = JSON.parse(localStorage.getItem("fcw-demo-view") || "null"); if (saved) mode = ["theater", "focus"].includes(saved.mode) ? "focus" : "grid"; } catch (e) {}
+
+  // ---- ranking for the clip on screen
+  // A warning episode is a stretch where the model stays at or above its warning level. It is a false alarm when it
+  // starts before danger was visible (0.5 s of slack), or anywhere in a normal clip. Episodes after the crash are ignored.
+  function caseStats(c, key) {
+    const s = c.series[key], th = D.thresholds[key], warn = v => v >= th.warn && v > 0;
+    const until = c.label === 1 ? c.anchor : c.duration, okFrom = c.label === 1 ? (c.alert != null ? c.alert - 0.5 : 0) : Infinity;
+    let falseAlarms = 0, falseSeconds = 0, caught = null, on = false;
+    for (let i = 0; i < s.t.length && s.t[i] <= until + 1e-6; i++) {
+      const w = warn(s.v[i]), dt = Math.min(0.4, (i + 1 < s.t.length ? s.t[i + 1] : s.t[i] + 0.1) - s.t[i]);
+      if (w && !on && s.t[i] < okFrom) falseAlarms++;
+      if (w && s.t[i] < okFrom) falseSeconds += Math.min(dt, okFrom - s.t[i]);
+      if (w && s.t[i] >= okFrom && caught == null) caught = s.t[i];
+      on = w;
+    }
+    return { falseAlarms, falseSeconds, caught, lead: caught == null ? null : c.anchor - caught };
+  }
+  function drawCase() {
+    const c = clip, el = $("case");
+    const rows = ORDER.map(k => ({ k, o: outcome(c, k), ...caseStats(c, k) }));
+    rows.sort((a, b) => c.label === 1
+      ? (a.caught == null) - (b.caught == null) || a.falseAlarms - b.falseAlarms || a.falseSeconds - b.falseSeconds || (b.lead || 0) - (a.lead || 0)
+      : a.falseAlarms - b.falseAlarms || a.falseSeconds - b.falseSeconds);
+    el.innerHTML = `<h3>Ranking for this clip <span>#${c.id} · ${c.label ? "collision at " + c.anchor.toFixed(1) + " s, danger visible from " + (c.alert != null ? c.alert.toFixed(1) + " s" : "unknown") : "normal driving, no collision"}</span></h3>` +
+      `<div class="bench-scroll"><table class="bench case-table"><tr><th>Here</th><th>Model</th><th>Verdict</th><th>False alarms</th><th>False-warning time</th>` +
+      `<th>${c.label ? "Valid warning" : "Stayed quiet"}</th><th>Benchmark</th></tr>` +
+      rows.map((r, i) => `<tr><td>${rankBadge(i + 1)}</td><td title="${D.models[r.k].name}"><i class="dot" style="background:${COLORS[r.k]}"></i>${SHORT[r.k] || D.models[r.k].name}</td>` +
+        `<td><span class="verdict" style="color:${TONE[r.o.tone]}">${r.o.tag}</span></td>` +
+        `<td class="fa" style="color:${r.falseAlarms ? "#ff8a8a" : "#6fe0a6"}">${r.falseAlarms}</td><td>${r.falseSeconds.toFixed(1)} s</td>` +
+        `<td>${c.label ? (r.caught == null ? "none" : r.lead.toFixed(1) + " s before") : (r.falseAlarms ? "no" : "yes")}</td>` +
+        `<td>#${ORDER.indexOf(r.k) + 1}${VNRANK[r.k] ? " (VN)" : ""}</td></tr>`).join("") +
+      `</table></div><p class="case-note">A false alarm is a separate stretch of warning that starts ${c.label ? "before danger was visible (with 0.5 s of slack)" : "anywhere in the clip, since nothing happens"}. ` +
+      `Ranked ${c.label ? "by: warned in the danger window, then fewest false alarms, then least time in false warning, then earliest valid warning" : "by fewest false alarms, then least time in false warning"}. Levels are each model's own.</p>`;
+  }
+
+  // ---- control
+  // Scrubbing: the panels follow the slider at once; the video is asked for one frame at a time, always the latest
+  // position, so it never falls behind a fast drag.
+  function seek(t) {
+    t = Math.max(0, Math.min(clip.duration - 0.05, t));
+    scrub = t;
+    if (video.seeking) pending = t; else video.currentTime = t;
+    render();
+  }
+  video.addEventListener("seeked", () => {
+    if (pending != null) { const t = pending; pending = null; video.currentTime = t; return; }
+    if (!dragging && !chartDrag) scrub = null;
+  });
+  function setIcon(playing) {
+    $("play").setAttribute("aria-label", playing ? "Pause" : "Play");
+    $("play").innerHTML = playing
+      ? '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>'
+      : '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13a.6.6 0 0 0 .9.5l10.4-6.5a.6.6 0 0 0 0-1L8.900 5a.6.6 0 0 0-.9.5z"/></svg>';
+  }
+  function toggle() { if (video.paused) { if (video.ended) video.currentTime = 0; video.play(); } else video.pause(); }
+  // The clip is read whole into memory first: seeking then works on any web server, including simple ones
+  // that cannot serve part of a file. Opened straight from disk, the file is used directly.
+  const blobs = {};
+  function load(c) {
+    const use = url => { if (clip !== c) return; video.src = url; video.currentTime = 0; loaded = c; video.playbackRate = $("slow").checked ? 0.5 : 1; };
+    if (blobs[c.file]) return use(blobs[c.file]);
+    if (location.protocol === "file:") return use("data/" + c.file);
+    fetch("data/" + c.file).then(r => { if (!r.ok) throw new Error(r.status); return r.blob(); })
+      .then(b => use(blobs[c.file] = URL.createObjectURL(b)))
+      .catch(() => use("data/" + c.file));
+  }
+  function select(c) {
+    clip = c;
+    if ($("bev-link")) $("bev-link").href = "bev.html?clip=" + encodeURIComponent(c.id);
+    D.clips.forEach(x => x.button.setAttribute("aria-pressed", x === c));
+    load(c);
+    $("seek").max = c.duration; setIcon(false);
+    drawCase();
+  }
+  $("play").onclick = toggle;
+  $("restart").onclick = () => { video.currentTime = 0; video.play(); };
+  $("slow").onchange = e => { video.playbackRate = e.target.checked ? 0.5 : 1; };
+  $("seek").oninput = e => seek(+e.target.value);
+  $("seek").addEventListener("pointerdown", () => { dragging = true; });
+  // Checkpoints on the timeline. Each has a wide hover zone (28 px either side) and says what it is.
+  const HOVER = 28;
+  let hoverMark = null;
+  function checkpoints() {
+    const out = [];
+    if (clip.alert != null && clip.alert >= 0) out.push({ t: clip.alert, color: "#aeb9c8", label: "danger visible", side: "right",
+      title: `Danger visible · ${clip.alert.toFixed(1)} s`, text: "The moment the annotator first saw danger. A warning earlier than this counts as a false alarm in our scoring." });
+    out.push(clip.label
+      ? { t: clip.anchor, color: "#ffffff", label: "collision", side: "left", title: `Collision · ${clip.anchor.toFixed(1)} s`, text: "The moment of impact. A useful warning has to come before this line." }
+      : { t: clip.anchor, color: "#ffffff", label: "scored moment", side: "left", title: `Scored moment · ${clip.anchor.toFixed(1)} s`, text: "Nothing happens in this clip. This is the moment the benchmark scored the models at; any warning here is a false alarm." });
+    return out;
+  }
+  $("track").addEventListener("pointermove", e => {
+    const r = $("seek").getBoundingClientRect(), f = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)), t = f * clip.duration;
+    const near = checkpoints().map(c => ({ c, d: Math.abs(c.t / clip.duration * r.width - f * r.width) })).filter(x => x.d <= HOVER).sort((a, b) => a.d - b.d)[0];
+    hoverMark = near ? near.c.t : null;
+    $("tip").classList.toggle("wide", !!near);
+    $("tip").innerHTML = near ? `<b>${near.c.title}</b>${near.c.text}` : t.toFixed(1) + " s";
+    const half = near ? 130 : 40;
+    $("tip").style.left = Math.max(half, Math.min(r.width - half, (near ? near.c.t / clip.duration : f) * r.width)) + "px";
+    render();
+  });
+  $("track").addEventListener("pointerleave", () => { hoverMark = null; render(); });
+  ["pointerup", "pointercancel", "change"].forEach(n => $("seek").addEventListener(n, () => { dragging = false; if (!video.seeking && pending == null) scrub = null; }));
+  video.addEventListener("play", () => setIcon(true));
+  video.addEventListener("pause", () => setIcon(false));
+  // Keys, as on a video site: space or K plays and pauses, the arrows step half a second.
+  document.addEventListener("keydown", e => {
+    if ($("info").open || $("guide").open || e.target.closest("input, button, select, a")) return;
+    if (e.code === "Space" || e.key === "k") { e.preventDefault(); toggle(); }
+    else if (e.key === "ArrowLeft" || e.key === "ArrowRight") { e.preventDefault(); seek((scrub != null ? scrub : video.currentTime) + (e.key === "ArrowLeft" ? -0.5 : 0.5)); }
+  });
+
+  // ---- drawing
+  function drawChart(cell, t, c = clip) {
+    const cv = cell.chart, ctx = cell.cctx, r = cv.getBoundingClientRect(), d = window.devicePixelRatio || 1;
+    if (!r.width) return;
+    if (cv.width !== Math.round(r.width * d) || cv.height !== Math.round(r.height * d)) { cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d); }
+    ctx.setTransform(d, 0, 0, d, 0, 0);
+    const W = r.width, H = r.height, w = W - PAD.l - PAD.r, S = H > 150 ? 16 : H > 60 ? 10 : 8;   /* S: height of the decision strip */
+    const h = H - PAD.t - PAD.b - S - 3;
+    const X = x => PAD.l + x / c.duration * w, Y = v => PAD.t + (1 - v) * h;
+    ctx.clearRect(0, 0, W, H);
+    // Background zones from the dataset, as on the Original video strip: green = nothing to see yet,
+    // amber = danger visible, red line = collision, grey = after it. A normal clip is green throughout.
+    const zone = (x0, x1, fill) => { if (x1 > x0) { ctx.fillStyle = fill; ctx.fillRect(X(x0), PAD.t, X(x1) - X(x0), h); } };
+    if (c.label === 1) {
+      const a0 = c.alert != null ? Math.max(0, c.alert) : c.anchor;
+      zone(0, a0, "rgba(53,208,127,.16)"); zone(a0, c.anchor, "rgba(245,184,61,.30)"); zone(c.anchor, c.duration, "rgba(160,170,185,.16)");
+    } else zone(0, c.duration, "rgba(53,208,127,.16)");
+    ctx.font = "10px ui-monospace, Menlo, monospace"; ctx.fillStyle = "#8b98a9";
+    ctx.textAlign = "right"; ctx.textBaseline = "middle";
+    (H < 70 ? [0, 1] : [0, 0.5, 1]).forEach(v => {   // A short chart keeps only the 0% and 100% labels.
+      ctx.strokeStyle = "#222b38"; ctx.lineWidth = 1; ctx.setLineDash([]);
+      ctx.beginPath(); ctx.moveTo(PAD.l, Y(v)); ctx.lineTo(W - PAD.r, Y(v)); ctx.stroke();
+      ctx.fillText((v * 100) + "%", PAD.l - 5, Y(v));
+    });
+    ctx.textAlign = "center"; ctx.textBaseline = "top";
+    for (let x = 0; x <= c.duration; x += 2) ctx.fillText(x + "s", X(x), H - PAD.b + 4);
+    const vline = (x, color, width) => { ctx.strokeStyle = color; ctx.lineWidth = width || 1.5; ctx.setLineDash([]); ctx.beginPath(); ctx.moveTo(X(x), PAD.t); ctx.lineTo(X(x), PAD.t + h); ctx.stroke(); };
+    if (c.label === 1) vline(c.anchor, "#ff4d4d", 2.5); else vline(c.anchor, "rgba(255,255,255,.45)", 1);
+    [["warn", "#f5b83d"], ["danger", "#ff4d4d"]].forEach(([k, col]) => {
+      ctx.strokeStyle = col; ctx.lineWidth = 1; ctx.setLineDash([4, 4]);
+      ctx.beginPath(); ctx.moveTo(PAD.l, Y(cell.th[k])); ctx.lineTo(W - PAD.r, Y(cell.th[k])); ctx.stroke();
+    });
+    ctx.setLineDash([]);
+    const s = c.series[cell.key];
+    if (s && s.t.length) {
+      ctx.strokeStyle = COLORS[cell.key]; ctx.lineWidth = 2.2; ctx.lineJoin = "round";
+      ctx.beginPath(); s.t.forEach((x, i) => i ? ctx.lineTo(X(x), Y(s.v[i])) : ctx.moveTo(X(x), Y(s.v[i]))); ctx.stroke();
+    }
+    // Decision strip: what the model is telling the driver at each moment, from its own two levels.
+    // Green = normal, amber = warning, red = danger, dark = no reading. One block per run of the same decision.
+    const sy = PAD.t + h + 3;
+    ctx.fillStyle = "#1c232d"; ctx.fillRect(PAD.l, sy, w, S);
+    if (s && s.t.length) for (let i = 0; i < s.t.length;) {
+      const lv = level(s.v[i], cell.th); let k = i;
+      while (k + 1 < s.t.length && level(s.v[k + 1], cell.th) === lv && s.t[k + 1] - s.t[k] <= 0.4) k++;
+      const end = k + 1 < s.t.length ? Math.min(s.t[k + 1], s.t[k] + 0.4) : Math.min(c.duration, s.t[k] + 0.15);
+      ctx.fillStyle = TONE[lv]; ctx.fillRect(X(s.t[i]), sy, Math.max(1, X(end) - X(s.t[i])), S);
+      i = k + 1;
+    }
+    ctx.fillStyle = "#8b98a9"; ctx.font = "9px ui-monospace, Menlo, monospace"; ctx.textAlign = "right"; ctx.textBaseline = "middle";
+    ctx.fillText("says", PAD.l - 5, sy + S / 2);
+    ctx.fillStyle = "rgba(255,255,255,.06)"; ctx.fillRect(X(t), PAD.t, W - PAD.r - X(t), h);
+    ctx.fillStyle = "rgba(11,14,18,.55)"; ctx.fillRect(X(t), sy, W - PAD.r - X(t), S);   // Not played yet: dimmed.
+    vline(t, "#e8edf3", 1.2);
+    ctx.fillStyle = "#e8edf3"; ctx.fillRect(X(t) - 0.6, sy - 1, 1.2, S + 2);
+    const v = s ? valueAt(s, t) : null;
+    if (v != null) { ctx.fillStyle = COLORS[cell.key]; ctx.beginPath(); ctx.arc(X(t), Y(v), 4, 0, 6.3); ctx.fill(); }
+  }
+  // Draws one panel for time t of clip c, from a video or a still image.
+  function paint(cell, t, src, c, heat) {
+    if (src) cell.pctx.drawImage(src, 0, 0, cell.pic.width, cell.pic.height);
+    cell.truth.classList.toggle("on", c.label === 1 && t >= c.anchor);
+    if (cell.raw) return drawTruth(cell, t, c);
+    const s = c.series[cell.key], v = s ? valueAt(s, t) : null, lv = level(v, cell.th);
+    if (src && heat) drawHeat(cell, t, v, c);
+    cell.badge.textContent = LABEL[lv]; cell.badge.style.color = TONE[lv];
+    cell.num.textContent = v == null ? "–" : (v * 100).toFixed(1) + "%"; cell.num.style.color = TONE[lv];
+    cell.fill.style.width = (v == null ? 0 : v * 100) + "%"; cell.fill.style.background = TONE[lv];
+    cell.frame.className = "frame" + (lv === "danger" ? " s-danger" : lv === "warn" ? " s-warn" : "");
+    cell.banner.textContent = lv === "danger" ? "COLLISION RISK – BRAKE" : "CAUTION – RISK RISING";
+    drawChart(cell, t, c);
+  }
+  // ---- the guide: a real panel and real frames, with numbered notes
+  function openGuide() {
+    const g = D.clips.find(c => c.id === "00665"), gc = g || clip, gt = g ? 7.4 : Math.min(video.currentTime || 0, clip.duration);
+    const key = ORDER.includes("horizons") ? "horizons" : ORDER[0];
+    const body = $("guide-body");
+    body.innerHTML =
+      `<p>Every panel shows the <b>same moment of the same clip</b>, read by a different model. The first panel, <b>Original video</b>, is the clip with nothing drawn on it.</p>` +
+      `<h3>1 · One panel, part by part</h3>` +
+      `<div class="g-row"><div class="g-fig" id="g-fig"></div><ol class="g-list">` +
+        `<li><b>Rank and name.</b> The rank is from the benchmark and never changes. The <b>?</b> opens how the model is built, its papers and the benchmark table.</li>` +
+        `<li><b>Status and risk.</b> The model's risk right now, from 0 to 100%, and the level that puts it at: NORMAL, WARNING or DANGER.</li>` +
+        `<li><b>Meter.</b> The same risk as a bar. The amber tick is this model's warning level, the red tick its danger level.</li>` +
+        `<li><b>The frame.</b> Identical in every panel. The border turns amber at warning and red at danger; the banner appears with it.</li>` +
+        `<li><b>Chart.</b> The model's risk over the whole clip. Dashed lines are its two levels. The background is the dataset's truth: green = nothing to see yet, amber = danger visible, red line = the crash, grey = after it. A good model stays low over green and rises over amber. The <b>says</b> strip under it is the model's decision at each moment, from its own two levels: green = normal, amber = warning, red = danger. The thin white line is now. Drag on it to move every panel.</li>` +
+        `</ol><p>Each model's verdict on the clip (ON TIME, TOO EARLY, MISSED, CORRECT, FALSE ALARM) and its false-alarm count are in <b>Ranking for this clip</b>, under the panels.</p></div>` +
+      `<h3>2 · The heatmap is drawn by us. It is not light in the scene</h3>` +
+      `<div class="g-three"><figure><canvas id="g-a" width="480" height="270"></canvas><figcaption><b>Original.</b> What the camera recorded. The car's brake lights are small, sharp, red spots.</figcaption></figure>` +
+        `<figure><canvas id="g-b" width="480" height="270"></canvas><figcaption><b>Heatmap on.</b> A cyan-to-green cloud with a stepped white outline is added on top. Nothing else changes.</figcaption></figure>` +
+        `<figure><div class="g-ann"><canvas id="g-c" width="480" height="270"></canvas><svg id="g-svg" viewBox="0 0 480 270" aria-hidden="true"></svg></div><figcaption><b>How to tell them apart.</b> The cloud is the model's evidence; the lights belong to the car.</figcaption></figure></div>` +
+      `<ul><li><b>What the cloud means:</b> the parts of the picture that pushed this model's risk up at this moment. Cyan is some, green is most; the white outline marks the hottest half.</li>` +
+        `<li><b>How to check:</b> a real light is also in the <b>Original video</b> panel; the cloud is not. Or switch <b>Heatmap</b> off in Settings, on the right.</li>` +
+        `<li><b>The outline gives it away:</b> light in a scene never has a hard, blocky edge. The stepped white line is there to show the cloud is an annotation.</li><li><b>It follows the risk:</b> it fades when the risk is low and is strongest near a warning. A brake light stays on the car regardless.</li>` +
+        `<li><b>What it is not:</b> not a box around a detected object, and not proof the model reasons correctly. It shows where the evidence is, not why.</li>` +
+        `<li>The Zwager two-frame models only ever see vehicles, so their cloud can only sit on vehicles. The time-to-collision rule is not a network and has none.</li></ul>` +
+      `<h3>3 · The player</h3><ul><li>The timeline shows one model's risk for the whole clip; it starts on the best model. Clicking a panel's video, or dragging on its chart, puts that model on the timeline (its panel is outlined); <b>Timeline shows</b> does the same. Drag the timeline or any chart to move everything.</li>` +
+        `<li>The two flags, <b>danger visible</b> and <b>collision</b>, are the annotator's times from the dataset. Hover them for what they mean.</li>` +
+        `<li><b>Grid</b> shows every model; <b>Theater</b> shows one large with the rest small.</li></ul>`;
+    $("guide").showModal();
+    const still = new Image();
+    still.onload = () => draw(still); still.onerror = () => draw(video.readyState >= 2 ? video : null);
+    if (g) still.src = "guide/frame_00665.jpg"; else draw(video.readyState >= 2 ? video : null);
+    function draw(src) {
+      // Figure 1: a real panel, frozen at this moment, with numbered markers on its parts.
+      const fig = $("g-fig"); fig.innerHTML = "";
+      const demo = makeCell(key, fig, false);
+      paint(demo, gt, src, gc, !!HEAT);
+      const base = fig.getBoundingClientRect();
+      [["h2", "L"], [".status", "L"], [".status", "R"], [".frame", "L"], [".chart", "L"]].forEach(([sel, side], n) => {
+        const r = demo.el.querySelector(sel).getBoundingClientRect(), dot = document.createElement("span");
+        dot.className = "g-dot"; dot.textContent = n + 1;   // Beside the panel, level with the part it names.
+        dot.style.left = (side === "L" ? 12 : base.width - 12) + "px"; dot.style.top = (r.top - base.top + r.height / 2) + "px";
+        fig.appendChild(dot);
+      });
+      // Figure 2: the same frame without and with the heatmap, then annotated.
+      const bytes = HEAT ? heatBytes(gc.id, key) : null, s = gc.series[key], idx = s ? indexAt(s, gt) : -1;
+      let hot = null;
+      ["g-a", "g-b", "g-c"].forEach((id, n) => {
+        const cv = $(id), cx = cv.getContext("2d");
+        if (src) cx.drawImage(src, 0, 0, cv.width, cv.height);
+        if (n && bytes && heatLayer(bytes, idx, 1)) { cx.imageSmoothingQuality = "high"; cx.drawImage(heatCanvas, 0, 0, cv.width, cv.height); heatOutline(cx, cv.width, cv.height, bytes, idx, 1); }
+      });
+      if (bytes && idx >= 0) {   // The centre of the hottest area, for the arrow.
+        const n = HG.w * HG.h; let sx = 0, sy = 0, sw = 0, top = 1;
+        for (let k = 0; k < n; k++) top = Math.max(top, bytes[idx * n + k]);
+        for (let k = 0; k < n; k++) { const v = bytes[idx * n + k] / top; if (v > 0.6) { sx += v * (k % HG.w + .5) / HG.w; sy += v * (Math.floor(k / HG.w) + .5) / HG.h; sw += v; } }
+        if (sw) hot = [sx / sw * 480, sy / sw * 270];
+      }
+      const note = (x, y, tx, ty, text, color) => `<line x1="${tx}" y1="${ty}" x2="${x}" y2="${y}" stroke="${color}" stroke-width="2"/><circle cx="${x}" cy="${y}" r="5" fill="none" stroke="${color}" stroke-width="2"/>` +
+        `<rect x="${tx - 5}" y="${ty - 17}" width="${text.length * 8.4 + 12}" height="25" rx="5" fill="rgba(8,11,15,.9)" stroke="${color}" stroke-width="1.5"/><text x="${tx + 1}" y="${ty + 1}" fill="#fff" font-size="16" font-weight="600" font-family="-apple-system, Segoe UI, sans-serif">${text}</text>`;
+      $("g-svg").innerHTML = (hot ? note(hot[0], hot[1], 150, 48, "Heatmap: drawn by us, outlined", "#b8ff3d") : "") +
+        (g ? note(170, 196, 14, 254, "Real brake light: sharp, in the video", "#ffd27a") : "");
+    }
+  }
+  $("guide-open").onclick = openGuide;
+  $("guide-close").onclick = () => $("guide").close();
+  $("guide").addEventListener("click", e => { if (e.target === $("guide")) $("guide").close(); });
+
+  // ---- voice warning: the spoken callouts of the model on the timeline, in sync with the clip (data/callouts_clips.js).
+  // Callouts whose time the video passes while it plays are spoken. A pause, a seek or a switch of clip or model never
+  // speaks anything and stops the sentence; going back before a callout makes it speak again.
+  const CC = window.CALLOUT_CLIPS, voice = { audio: null, last: null, key: "", hide: 0 };
+  const voiceList = () => { const m = CC && CC.clips && CC.clips[clip.id]; return (m && m[shown] && m[shown].callouts) || []; };
+  const voiceStop = () => { if (voice.audio) { try { voice.audio.pause(); } catch (e) {} voice.audio = null; } };
+  function voiceSync() {
+    const on = !!(OPT.voice && CC);
+    $("voice-ind").hidden = !on; if (!on) voiceStop();
+    voice.last = null;
+    $("opt-voice").disabled = !CC; $("voice-label").title = CC ? "" : "data/callouts_clips.js was not found";
+  }
+  function voiceStep() {
+    if (!OPT.voice || !CC) return;
+    const key = clip.id + "|" + shown, cur = video.currentTime || 0;
+    if (voice.key !== key) { voice.key = key; voice.last = null; voiceStop(); }
+    if (voice.hide && performance.now() > voice.hide) { voice.hide = 0; $("voice-txt").textContent = "Voice warning on"; }
+    const prev = voice.last; voice.last = cur;
+    if (video.paused || video.seeking || scrub != null) { if (video.paused) voiceStop(); return; }
+    if (prev == null || cur < prev - 0.05 || cur - prev > 1) { voiceStop(); return; }   // a seek: re-arm, say nothing
+    voiceList().forEach(c => {
+      if (c.t > prev && c.t <= cur) {
+        voiceStop();
+        if (c.audio) { const a = voice.audio = new Audio(c.audio); const p = a.play(); if (p && p.catch) p.catch(() => {}); }
+        $("voice-txt").textContent = c.text; voice.hide = performance.now() + 2500;
+      }
+    });
+  }
+  video.addEventListener("pause", voiceStop);
+
+  function render() {
+    voiceStep();
+    const t = Math.min(scrub != null ? scrub : video.currentTime || 0, clip.duration), ready = video.readyState >= 2;
+    visible().forEach(cell => { if (cell) paint(cell, t, ready ? video : null, clip, HEAT && $("heat").checked && step >= 2); });
+    if (!dragging) $("seek").value = t;
+    drawTimeline(t);
+    if (step < 5 && userPlayed && clip === D.clips[0] && scrub == null) advance(t >= 0.2 * clip.duration ? 5 : 0);
+    $("time").innerHTML = `${t.toFixed(1)} <span>/ ${clip.duration.toFixed(1)} s</span>`;
+  }
+  // The player's timeline: the main model's risk across the whole clip, with the played part lit and the key moments named.
+  const tl = $("timeline"), tctx = tl.getContext("2d");
+  function drawTimeline(t) {
+    const r = tl.getBoundingClientRect(), d = window.devicePixelRatio || 1;
+    if (!r.width) return;
+    if (tl.width !== Math.round(r.width * d) || tl.height !== Math.round(r.height * d)) { tl.width = Math.round(r.width * d); tl.height = Math.round(r.height * d); $("seek").style.setProperty("--h", r.height + "px"); }
+    tctx.setTransform(d, 0, 0, d, 0, 0);
+    const W = r.width, H = r.height, m = 3, X = x => m + x / clip.duration * (W - 2 * m), Y = v => H - 3 - v * (H - 22);
+    tctx.clearRect(0, 0, W, H);
+    const s = clip.series[shown], th = D.thresholds[shown], color = COLORS[shown];
+    if (s && s.t.length) {
+      const area = upto => { tctx.beginPath(); tctx.moveTo(X(s.t[0]), H); s.t.forEach((x, i) => { if (x <= upto) tctx.lineTo(X(x), Y(s.v[i])); }); tctx.lineTo(X(Math.min(upto, s.t[s.t.length - 1])), H); tctx.closePath(); };
+      tctx.fillStyle = "rgba(255,255,255,.10)"; area(clip.duration); tctx.fill();
+      tctx.fillStyle = color; tctx.globalAlpha = 0.55; area(t); tctx.fill(); tctx.globalAlpha = 1;
+      tctx.strokeStyle = color; tctx.lineWidth = 1.5; tctx.beginPath(); s.t.forEach((x, i) => i ? tctx.lineTo(X(x), Y(s.v[i])) : tctx.moveTo(X(x), Y(s.v[i]))); tctx.stroke();
+      if (step >= 4) { tctx.strokeStyle = "rgba(255,77,77,.7)"; tctx.lineWidth = 1; tctx.setLineDash([4, 4]); tctx.beginPath(); tctx.moveTo(m, Y(th.danger)); tctx.lineTo(W - m, Y(th.danger)); tctx.stroke(); tctx.setLineDash([]); }
+    }
+    tctx.font = "600 11px -apple-system, Segoe UI, sans-serif"; tctx.textBaseline = "top";
+    // On a first visit the timeline shows the one checkpoint, at 20%, instead of the clip's flags.
+    if (step < 5) for (let n = 1; n <= 1; n++) { const x = X(clip.duration * 0.2); tctx.fillStyle = n <= step ? "#35d07f" : "rgba(232,237,243,.55)"; tctx.beginPath(); tctx.arc(x, H / 2, n <= step ? 5 : 4, 0, 6.3); tctx.fill(); }
+    (step < 4 ? [] : checkpoints()).forEach(c => {
+      const hot = hoverMark === c.t;
+      tctx.fillStyle = hot ? "rgba(255,255,255,.22)" : "rgba(255,255,255,.07)";   // The hover zone, always faintly shown.
+      tctx.fillRect(X(c.t) - HOVER, 0, 2 * HOVER, H);
+      tctx.fillStyle = c.color; tctx.fillRect(X(c.t) - (hot ? 2.5 : 1.5), 0, hot ? 5 : 3, H);
+      tctx.beginPath(); tctx.moveTo(X(c.t) - 7, 0); tctx.lineTo(X(c.t) + 7, 0); tctx.lineTo(X(c.t), 9); tctx.closePath(); tctx.fill();
+      tctx.textAlign = c.side; tctx.fillText(c.label, X(c.t) + (c.side === "left" ? 10 : -10), 4);
+    });
+  }
+  // The space above the dock is exactly what the dock leaves.
+  const fit = () => document.documentElement.style.setProperty("--dock", $("player").offsetHeight + "px");
+  new ResizeObserver(() => { fit(); render(); }).observe($("player")); window.addEventListener("resize", fit); fit();
+  function tick() { render(); requestAnimationFrame(tick); }
+  ["seeked", "loadeddata", "timeupdate"].forEach(e => video.addEventListener(e, render));   // Also redraw when the tab is in the background.
+  // ---- settings and side bars
+  const applyOpts = () => {
+    $("heat").checked = OPT.heat; $("opt-outline").checked = OPT.outline; $("opt-alert").checked = OPT.alert; $("opt-charts").checked = OPT.charts;
+    $("opt-voice").checked = OPT.voice; voiceSync();
+    $("app").classList.toggle("no-alert", !OPT.alert); $("app").classList.toggle("no-charts", !OPT.charts);
+    [["clips", "rail-clips"], ["settings", "rail-settings"]].forEach(([k, id]) => { $(id).classList.toggle("closed", !OPT[k]); $(id + "-btn").setAttribute("aria-expanded", OPT[k]); });
+    store.set("fcw-demo-opts", OPT); render();
+  };
+  [["heat", "heat"], ["opt-outline", "outline"], ["opt-alert", "alert"], ["opt-charts", "charts"], ["opt-voice", "voice"]].forEach(([id, k]) => $(id).addEventListener("change", e => { OPT[k] = e.target.checked; applyOpts(); }));
+  [["clips", "rail-clips"], ["settings", "rail-settings"]].forEach(([k, id]) => $(id + "-btn").addEventListener("click", () => { OPT[k] = !OPT[k]; applyOpts(); }));
+  $("opt-intro").onclick = () => { localStorage.removeItem("fcw-demo-seen"); localStorage.removeItem("fcw-demo-stage"); location.href = location.pathname; };
+  // ---- first visit: show the rest of the page once the first clip has been played past 20%
+  video.addEventListener("play", () => { userPlayed = true; document.body.classList.add("started"); });
+  function advance(to) {   // A checkpoint was passed: bring in its parts with a fade.
+    if (to <= step) return;
+    for (let n = step + 1; n <= to; n++) { const cls = "arrive" + n; document.body.classList.add(cls); setTimeout(() => document.body.classList.remove(cls), 1400); }
+    step = to; store.set("fcw-demo-stage", step);
+    document.body.classList.remove("started"); lockClasses(); fit(); render();
+  }
+
+  select(clip);
+  if (step < 5) mode = "grid";
+  setMode(mode);   // Last, once everything it draws with exists.
+  applyOpts();
+  requestAnimationFrame(tick);
+})();
+</script>
+<p style="font:12px sans-serif;color:#8a93a3;text-align:center;margin:24px 8px">Video clips are short excerpts of the Nexar Dashcam Collision Prediction dataset (Nexar Open Data License); they remain Nexar's. Moura, Daniel C., and Zvitia, Orly. "Nexar Collison Dataset." Hugging Face, 2025, https://huggingface.co/datasets/nexar-ai/nexar_collision_prediction</p>
+</body>
+</html>

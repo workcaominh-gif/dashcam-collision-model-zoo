@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>All our models · Collision model zoo</title>
+<link rel="icon" href="data:,">
+<style>
+  :root {
+    --bg: #0b0e12; --panel: #131820; --panel-2: #1a212b; --line: #263040; --text: #e8edf3; --muted: #8b98a9;
+    --ok: #35d07f; --warn: #f5b83d; --danger: #ff4d4d; --info: #4cc9f0;
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  :root { color-scheme: dark; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.45 -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+  body { overflow-x: hidden; }
+  a { color: var(--info); }
+  .wrap { max-width: 1400px; margin: 0 auto; padding: 14px 16px 48px; }
+  nav.site { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
+  nav.site a { font-size: 13px; text-decoration: none; color: var(--muted); border: 1px solid var(--line); background: var(--panel); border-radius: 99px; padding: 4px 12px; }
+  nav.site a:hover { color: var(--text); border-color: #3a4a61; }
+  nav.site a[aria-current="page"] { color: var(--text); border-color: #e8edf3; background: var(--panel-2); }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  h2 { font-size: 17px; margin: 0 0 4px; }
+  section { margin-top: 28px; }
+  .lead { color: var(--muted); margin: 0 0 12px; max-width: 85ch; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px; }
+  code { font-family: var(--mono); font-size: .88em; background: var(--panel-2); padding: 1px 5px; border-radius: 4px; }
+  .headline { border-left: 3px solid var(--ok); background: rgba(53,208,127,.07); border-radius: 0 10px 10px 0; padding: 10px 14px; margin: 14px 0 0; max-width: 95ch; }
+  .headline b { color: var(--text); }
+  .scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
+  table { border-collapse: collapse; font-size: 13px; width: 100%; min-width: 1180px; }
+  th, td { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
+  th { color: var(--muted); font-weight: 600; font-size: 12px; vertical-align: bottom; }
+  th.group { text-align: center; color: var(--text); border-left: 1px solid var(--line); font-size: 12.5px; }
+  td { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+  td.name, th.name { text-align: left; white-space: normal; font-family: inherit; min-width: 260px; }
+  td.name small { display: block; color: var(--muted); font-size: 11.5px; }
+  .gl { border-left: 1px solid var(--line); }
+  td.na { color: #4d5a6c; }
+  tr.phone td { background: rgba(245,184,61,.08); }
+  tr.phone td.name { box-shadow: inset 3px 0 0 var(--warn); }
+  tr.new td.name { box-shadow: inset 3px 0 0 var(--ok); }
+  tr.sep td { background: var(--panel-2); color: var(--muted); font: 600 11.5px/1.3 -apple-system, "Segoe UI", Roboto, sans-serif; letter-spacing: .06em; text-transform: uppercase; text-align: left; }
+  .tag { display: inline-block; font: 700 10px/1.5 -apple-system, "Segoe UI", sans-serif; letter-spacing: .06em; text-transform: uppercase; border-radius: 99px; padding: 0 6px; margin-left: 6px; vertical-align: 1px; }
+  .tag.phone { background: var(--warn); color: #1a1405; }
+  .tag.new { border: 1px solid var(--ok); color: var(--ok); }
+  .tag.demo { border: 1px solid #3a4a61; color: var(--muted); }
+  .best { color: var(--ok); font-weight: 700; }
+  ul.notes { margin: 8px 0 0; padding-left: 20px; color: var(--muted); font-size: 13.5px; }
+  ul.notes li { margin: 5px 0; max-width: 100ch; }
+  ul.notes b { color: var(--text); font-weight: 600; }
+  .src { font-size: 13px; color: var(--muted); }
+  .src dt { color: var(--text); margin-top: 6px; }
+  .src dd { margin: 0 0 0 14px; }
+  .empty { padding: 40px 20px; text-align: center; color: var(--muted); border: 1px dashed var(--line); border-radius: 14px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <nav class="site" aria-label="Pages">
+    <a href="index.html">Model comparison</a>
+    <a href="models.html" aria-current="page">All models</a>
+    <a href="game.html">Brake game</a>
+  </nav>
+  <h1>All our models</h1>
+  <p class="lead">Every collision model we have numbers for, in one table: its size, its score on the official Nexar test, and what it does on Vietnamese dashcam clips at one fixed setting. A dash means the number was never measured, not that it is zero.</p>
+  <div id="headline" class="headline" hidden></div>
+
+  <section>
+    <div id="table" class="scroll"></div>
+    <ul class="notes">
+      <li><b>Nexar official test:</b> 1,344 clips, scored with Nexar's own script. Higher is better, except false alarms at 80% recall. One training run per model, so gaps of about 0.01 are not reliable.</li>
+      <li id="vn-note"></li>
+      <li><b>Lead</b> is the median time between the first warning and the crash (or the near-miss), over the clips where the model warned. <b>Windows</b> is how many readings in a row must pass the threshold before the warning sounds.</li>
+      <li><b>VN held-out AP</b> is crash against normal on Vietnamese drives kept out of fine-tuning. It is only in the run logs of the h3n family.</li>
+      <li>The two-frame models, X3D-S, the naive baseline and the time-to-collision rule were never run on the Vietnamese clips. BADAS-Open has seen the Nexar training videos, so its Nexar score flatters it.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>Where each number comes from</h2>
+    <p class="lead">Files under <code>eval/results/fcw/</code> unless a run log is named. Rebuild the data with <code>python3 webui/tools/build_models.py</code>.</p>
+    <dl id="sources" class="src card"></dl>
+  </section>
+</div>
+<script src="data/models.js"></script>
+<script>
+(() => {
+  const M = window.MODELS, $ = id => document.getElementById(id);
+  if (!M) { $("table").outerHTML = '<div class="empty">data/models.js is missing. Run <code>python3 webui/tools/build_models.py</code>.</div>'; return; }
+  const dash = '<td class="na">–</td>', esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+  const num = (v, d = 3) => v == null ? null : v.toFixed(d);
+  const pct = v => v == null ? null : Math.round(v * 100) + "%";
+  const sec = v => v == null ? null : v.toFixed(2) + " s";
+  const per = v => v == null ? null : Math.round(v) + "";
+  const P = M.persists, NEW = new Set(["aplusvn", "aplusvnext", "jepa_prod", "vn_jepa_prod", "jepa_alert", "vn_jepa_alert", "jepa_h3n", "vn_jepa_h3n"]);
+
+  // Best value in each VN column (higher is better except the two false-alarm columns), over models that have it.
+  const vnCols = [["crash_warned", pct, 1], ["crash_median_lead", sec, 1], ["near_miss_median_lead", sec, 1], ["normal_clips_warned", pct, -1], ["warnings_per_hour", per, -1]];
+  const best = {};
+  P.forEach(p => vnCols.forEach(([k, , dir]) => {
+    const vals = M.models.map(m => m.vn[p] && m.vn[p][k]).filter(v => v != null);
+    if (vals.length) best[p + k] = dir > 0 ? Math.max(...vals) : Math.min(...vals);
+  }));
+  const cell = (v, fmt, cls = "", isBest = false) => v == null ? dash.replace('class="na"', `class="na ${cls}"`) : `<td class="${cls}${isBest ? " best" : ""}">${fmt(v)}</td>`;
+
+  const head =
+    `<tr><th class="name" rowspan="2">Model</th><th rowspan="2">Size</th>` +
+    `<th class="group" colspan="5">Nexar official test</th>` +
+    P.map(p => `<th class="group" colspan="5">Vietnamese clips · threshold ${M.threshold} · ${p} window${p > 1 ? "s" : ""}</th>`).join("") +
+    `<th class="group" rowspan="2">VN held-out<br>AP</th></tr><tr>` +
+    `<th class="gl">Public mAP</th><th>Private mAP</th><th>All AP</th><th>All AUC</th><th>False alarms<br>@80% recall</th>` +
+    P.map(() => `<th class="gl">Crashes<br>warned</th><th>Crash<br>lead</th><th>Near-miss<br>lead</th><th>Normal clips<br>falsely warned</th><th>Warnings<br>per hour</th>`).join("") + `</tr>`;
+
+  const groups = [["Video students we trained (ViT-S, phone-size)", m => m.family.startsWith("Video student") && m.key !== "student"],
+                  ["Reference", m => m.key === "teacher"],
+                  ["Earlier models (Nexar only)", m => !m.family.startsWith("Video student") && m.key !== "teacher" || m.key === "student"]];
+  const row = m => {
+    const o = m.official, tags = (m.on_phone ? '<span class="tag phone">On the phone</span>' : "") +
+      (NEW.has(m.key) ? '<span class="tag new">New</span>' : "") + (m.in_demo ? '<span class="tag demo" title="Has a panel on the Model comparison page">In demo</span>' : "");
+    return `<tr class="${m.on_phone ? "phone" : ""} ${NEW.has(m.key) ? "new" : ""}"><td class="name">${esc(m.name)}${tags}${m.note ? `<small>${esc(m.note)}</small>` : ""}</td>` +
+      cell(m.size_m, v => v ? v + "M" : "0") +
+      cell(o.public, num, "gl") + cell(o.private, num) + cell(o.ap, num) + cell(o.auc, num) + cell(o.fa80, v => (v * 100).toFixed(1) + "%") +
+      P.map(p => vnCols.map(([k, fmt], i) => { const v = m.vn[p] ? m.vn[p][k] : null; return cell(v, fmt, i ? "" : "gl", v != null && v === best[p + k]); }).join("")).join("") +
+      cell(m.vn_ap, num, "gl") + `</tr>`;
+  };
+  $("table").innerHTML = `<table>${head}` + groups.map(([title, f]) => {
+    const ms = M.models.filter(f);
+    return ms.length ? `<tr class="sep"><td colspan="${8 + 5 * P.length}">${title}</td></tr>` + ms.map(row).join("") : "";
+  }).join("") + `</table>`;
+
+  const c = M.vn_clips;
+  $("vn-note").innerHTML = `<b>Vietnamese clips:</b> the same ${c.crash} crashes, ${c.near_miss} near-misses and ${c.normal} normal 10 s clips for every model (VN validation and test drives). ` +
+    `Threshold ${M.threshold} for every model, so the false-alarm columns differ; compare leads between rows with similar false alarms. Green marks the best value in a column.`;
+
+  // Headline: the newest VN model against the phone model, read from the data.
+  const get = k => M.models.find(m => m.key === k), ph = get("phone"), nj = get("vn_jepa_h3n");
+  if (ph && nj && ph.vn[1] && nj.vn[2]) {
+    const a = ph.vn[1], b = nj.vn[2];
+    $("headline").hidden = false;
+    $("headline").innerHTML = `<b>At about the same false alarms</b> (${pct(b.normal_clips_warned)} vs ${pct(a.normal_clips_warned)} of normal clips), ` +
+      `<b>vn_jepa_h3n</b> at ${M.threshold} with 2 windows warns crashes at a <b>${sec(b.crash_median_lead)}</b> median lead against the phone model's ${sec(a.crash_median_lead)} (at ${M.threshold}, 1 window), ` +
+      `near-misses at <b>${sec(b.near_miss_median_lead)}</b> against ${sec(a.near_miss_median_lead)}, and catches ${pct(b.crash_warned)} of crashes against ${pct(a.crash_warned)}.`;
+  }
+
+  $("sources").innerHTML = M.models.map(m => `<dt>${esc(m.name.split(":")[0])}</dt>` +
+    `<dd>Nexar: ${esc(m.official_src)}</dd>` +
+    (m.vn_src ? `<dd>Vietnamese clips: ${esc(m.vn_src)}</dd>` : "") +
+    (m.vn_ap_src ? `<dd>VN held-out AP: ${esc(m.vn_ap_src)}</dd>` : "")).join("");
+})();
+</script>
+<p style="font:12px sans-serif;color:#8a93a3;text-align:center;margin:24px 8px">Video clips are short excerpts of the Nexar Dashcam Collision Prediction dataset (Nexar Open Data License); they remain Nexar's. Moura, Daniel C., and Zvitia, Orly. "Nexar Collison Dataset." Hugging Face, 2025, https://huggingface.co/datasets/nexar-ai/nexar_collision_prediction</p>
+</body>
+</html>
